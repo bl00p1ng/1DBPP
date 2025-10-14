@@ -136,13 +136,11 @@ void next_fit(Instancia * instancia){
         }
     }
 
-    // //Salida de diagnóstico
-    // printf("\n");
-    // printf("\n Solución obtenida con el Next Fit: ");
-    // printf("\n Número de Contenedores Utilizado -> %d", solucion->numero_contenedores);
-    // printf("\n");
+    // Salida para benchmarking: solo el número de contenedores
+    printf("%d\n", solucion->numero_contenedores);
 
-    mostrar_solucion(solucion);
+    // Para debug detallado, descomentar mostrar_solucion():
+    // mostrar_solucion(solucion);
 
     liberar_solucion(solucion);
 

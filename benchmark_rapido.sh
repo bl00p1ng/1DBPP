@@ -26,7 +26,7 @@ run_test() {
     echo -n "Procesando: $name ... "
 
     START=$(date +%s.%N)
-    RESULT=$(python3 main_sin_dll.py "$instance" 2>&1)
+    RESULT=$(python3 main.py "$instance" 2>&1)
     END=$(date +%s.%N)
 
     ELAPSED=$(echo "$END - $START" | bc)

@@ -82,9 +82,10 @@ if __name__ == "__main__":
     
     # # Presentar el objeto mediante una función de C
     # lib.mostrar_instancia(ctypes.byref(instancia))
-    
-    # Llamar al constructivo en C -> respuesta está por stdout
-    lib.next_fit(ctypes.byref(instancia));
+
+    # Llamar al constructivo en C -> imprime número de bins por stdout
+    print(f"{rutaInstanica}", end=" ")
+    lib.next_fit(ctypes.byref(instancia))
     
     
     
