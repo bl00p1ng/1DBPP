@@ -35,11 +35,55 @@ typedef struct Solucion{
     int numero_contenedores;
 }Solucion;
 
-//Funciones / Comportamiento
+//Enumeración para tipos de ordenamiento en constructivos
+typedef enum TipoOrdenamiento{
+    DESCENDENTE,   // Mayor a menor peso (BFD clásico)
+    ASCENDENTE,    // Menor a mayor peso
+    POR_RATIO,     // Por ratio peso/capacidad descendente
+    ORIGINAL       // Sin ordenar (orden de entrada)
+} TipoOrdenamiento;
+
+//Estructura auxiliar para ordenamiento de ítems por peso
+typedef struct ItemIndexado{
+    int id;        // Índice original del ítem en la instancia
+    int peso;      // Peso del ítem
+    double ratio;  // Ratio peso/capacidad (para ordenamiento por ratio)
+} ItemIndexado;
+
+//Estructura de solución basada en arrays para búsqueda local eficiente
+//Representa la asignación de cada ítem a un bin específico
+typedef struct SolucionArray{
+    int * asignacion_bins;     // Array: asignacion_bins[item_id] = bin_id
+    int * peso_bins;           // Array: peso acumulado de cada bin
+    int * capacidad_residual;  // Array: espacio libre en cada bin
+    int numero_bins;           // Número total de bins utilizados
+    int capacidad_bin;         // Capacidad de cada bin
+    int numero_items;          // Número total de ítems
+    int * pesos_items;         // Pesos de los ítems
+} SolucionArray;
+
+//Funciones / Comportamiento - Constructivos básicos
 void mostrar_instancia(Instancia * instancia);
 void next_fit(Instancia * instancia);
+void best_fit_decreasing(Instancia * instancia);
 void mostrar_solucion(Solucion * solucion);
 void liberar_solucion(Solucion * solucion);
+
+//Funciones - Búsqueda Local Determinística
+void bfd_with_local_search(Instancia * instancia);
+SolucionArray * bfd_to_array(Instancia * instancia);
+SolucionArray * best_fit_with_ordering(Instancia * instancia, TipoOrdenamiento tipo);
+SolucionArray * first_fit_with_ordering(Instancia * instancia, TipoOrdenamiento tipo);
+void local_search_deterministic(SolucionArray * solucion);
+int try_swap_items(SolucionArray * solucion, int item1, int item2);
+int try_relocate_item(SolucionArray * solucion, int item_id);
+void compactar_bins(SolucionArray * solucion);
+int calcular_bins_usados(SolucionArray * solucion);
+void liberar_solucion_array(SolucionArray * solucion);
+
+//Funciones - Multi-Start Determinístico (Exploración)
+void multi_start_deterministic(Instancia * instancia);
+SolucionArray * copiar_solucion(SolucionArray * original);
 
 #endif
 

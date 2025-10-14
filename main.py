@@ -55,7 +55,7 @@ if __name__ == "__main__":
     # Cargar la librería
     lib = ctypes.CDLL("./DLL/constructivo.so")
     
-    # Mapear funciones (sginatures de las funciones que hay en el DLL)
+    # Mapear funciones (signatures de las funciones que hay en el DLL)
     # void mostrar_instancia(Instancia * instancia){
     # def mostrar_instancia(instanca:Instancia)->None
     lib.mostrar_instancia.argtypes = [ctypes.POINTER(Instancia)]
@@ -64,28 +64,40 @@ if __name__ == "__main__":
     # void next_fit(Instancia * instancia){
     lib.next_fit.argtypes = [ctypes.POINTER(Instancia)]
     lib.next_fit.restype = None
-    
+    # ------------------------------------------------------------------------
+    # void best_fit_decreasing(Instancia * instancia){
+    lib.best_fit_decreasing.argtypes = [ctypes.POINTER(Instancia)]
+    lib.best_fit_decreasing.restype = None
+    # ------------------------------------------------------------------------
+    # void bfd_with_local_search(Instancia * instancia){
+    lib.bfd_with_local_search.argtypes = [ctypes.POINTER(Instancia)]
+    lib.bfd_with_local_search.restype = None
+    # ------------------------------------------------------------------------
+    # void multi_start_deterministic(Instancia * instancia){
+    lib.multi_start_deterministic.argtypes = [ctypes.POINTER(Instancia)]
+    lib.multi_start_deterministic.restype = None
+
     # Cargar el diccionario instancia en un objeto compartido por Python y por C
     instancia = Instancia()
     instancia.nombre_instancia = nombre_instancia.encode("utf-8");
     instancia.capacidad = instancia_python['capacidad']
     instancia.numero_items = instancia_python['numero_piezas']
-    
+
     # Reserva y asignación del atributo dinámico
     arr_ctypes = ctypes.c_int * instancia_python['numero_piezas']
     arr = arr_ctypes(*instancia_python['piezas'])
     instancia.items = ctypes.cast(arr, ctypes.POINTER(ctypes.c_int))
-    
+
     # # Presentar el objeto mediante una función de Python
     # print("Objeto cargado y creado bajo reglas de C en Python")
-    # print(instancia)   
-    
+    # print(instancia)
+
     # # Presentar el objeto mediante una función de C
     # lib.mostrar_instancia(ctypes.byref(instancia))
 
-    # Llamar al constructivo en C -> imprime número de bins por stdout
+    # Llamar a Multi-Start Determinístico (Constructivo + Explotación + Exploración)
     print(f"{rutaInstanica}", end=" ")
-    lib.next_fit(ctypes.byref(instancia))
+    lib.multi_start_deterministic(ctypes.byref(instancia))
     
     
     
