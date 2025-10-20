@@ -87,5 +87,9 @@ void multi_start_deterministic(Instancia * instancia);
 void multi_start_parallel(Instancia * instancia);
 SolucionArray * copiar_solucion(SolucionArray * original);
 
+//Funciones - Lower Bound y Optimizaciones (Fase 3)
+int calcular_lower_bound(Instancia * instancia);
+void multi_start_parallel_optimized(Instancia * instancia);
+
 #endif
 

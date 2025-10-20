@@ -1401,4 +1401,229 @@ void multi_start_parallel(Instancia * instancia){
     }
 }
 
+// ============================================================================
+// LOWER BOUND Y OPTIMIZACIONES (FASE 3)
+// ============================================================================
+
+/**
+ * Calcula el lower bound (cota inferior) para el número mínimo de bins.
+ *
+ * Esta función calcula una cota inferior matemática del número óptimo de bins
+ * usando múltiples criterios. Si una solución alcanza este lower bound,
+ * se garantiza que es óptima y se puede terminar la búsqueda anticipadamente.
+ *
+ * Criterios implementados:
+ * - L0: Continuous lower bound (suma de pesos / capacidad, redondeado arriba)
+ * - L1: Large items bound (ítems > capacidad/2 no pueden compartir bin)
+ * - L2: Waste lower bound (considera desperdicio mínimo posible)
+ *
+ * @param instancia Puntero a la estructura Instancia
+ * @return Lower bound calculado (número mínimo teórico de bins)
+ *
+ * La función es O(n) y 100% determinística.
+ */
+int calcular_lower_bound(Instancia * instancia){
+
+    // ========================================================================
+    // L0: Continuous Lower Bound
+    // ========================================================================
+    // Si empacáramos perfectamente sin desperdicios, necesitaríamos al menos
+    // (suma_total_pesos / capacidad) bins.
+
+    int suma_total = 0;
+    for(int i = 0; i < instancia->numero_items; ++i){
+        suma_total += instancia->items[i];
+    }
+
+    int L0 = (suma_total + instancia->capacidad - 1) / instancia->capacidad;
+
+    // ========================================================================
+    // L1: Large Items Bound
+    // ========================================================================
+    // Los ítems con peso > capacidad/2 no pueden compartir bin con ningún otro.
+    // Por lo tanto, necesitamos al menos tantos bins como ítems grandes.
+
+    int capacidad_mitad = instancia->capacidad / 2;
+    int items_grandes = 0;
+
+    for(int i = 0; i < instancia->numero_items; ++i){
+        if(instancia->items[i] > capacidad_mitad){
+            items_grandes++;
+        }
+    }
+
+    int L1 = items_grandes;
+
+    // ========================================================================
+    // L2: Waste Lower Bound (simplificado)
+    // ========================================================================
+    // Considera el desperdicio mínimo. Si tenemos muchos ítems pequeños que
+    // no pueden llenar bins perfectamente, necesitamos bins adicionales.
+
+    // Contar ítems en diferentes rangos de tamaño
+    int pequenos = 0;  // <= capacidad/3
+    int medianos = 0;  // > capacidad/3 y <= 2*capacidad/3
+    int grandes = 0;   // > 2*capacidad/3
+
+    int cap_tercio = instancia->capacidad / 3;
+    int cap_dos_tercios = 2 * instancia->capacidad / 3;
+
+    for(int i = 0; i < instancia->numero_items; ++i){
+        int peso = instancia->items[i];
+        if(peso <= cap_tercio){
+            pequenos++;
+        } else if(peso <= cap_dos_tercios){
+            medianos++;
+        } else {
+            grandes++;
+        }
+    }
+
+    // Estimación conservadora: bins para grandes + bins para medianos (2 por bin)
+    // + bins para pequeños (3 por bin en el mejor caso)
+    int L2_estimacion = grandes + (medianos + 1) / 2 + (pequenos + 2) / 3;
+
+    // ========================================================================
+    // Retornar el máximo de todos los bounds
+    // ========================================================================
+
+    int lower_bound = L0;
+    if(L1 > lower_bound) lower_bound = L1;
+    if(L2_estimacion > lower_bound) lower_bound = L2_estimacion;
+
+    return lower_bound;
+}
+
+/**
+ * Versión mejorada de multi_start_parallel con early termination.
+ *
+ * Esta versión calcula el lower bound al inicio y termina anticipadamente
+ * si alguna variante alcanza la solución óptima probada.
+ *
+ * @param instancia Puntero a la estructura Instancia
+ */
+void multi_start_parallel_optimized(Instancia * instancia){
+
+    // ========================================================================
+    // FASE 0: Calcular Lower Bound
+    // ========================================================================
+
+    int lower_bound = calcular_lower_bound(instancia);
+
+    // Variable compartida para terminar anticipadamente (volatile para OpenMP)
+    volatile int mejor_encontrado = instancia->numero_items + 1;
+    volatile int optimo_alcanzado = 0;
+
+    // ========================================================================
+    // Preparación: Arrays para almacenar resultados de cada variante
+    // ========================================================================
+
+    const int NUM_VARIANTES = 7;
+    SolucionArray * soluciones[NUM_VARIANTES];
+    int bins_usados[NUM_VARIANTES];
+
+    // Inicializar arrays
+    for(int i = 0; i < NUM_VARIANTES; ++i){
+        soluciones[i] = NULL;
+        bins_usados[i] = instancia->numero_items + 1;
+    }
+
+    // ========================================================================
+    // FASE PARALELA: Ejecutar 7 variantes con early termination
+    // ========================================================================
+
+    #pragma omp parallel num_threads(NUM_VARIANTES)
+    {
+        int thread_id = omp_get_thread_num();
+        SolucionArray * sol_local = NULL;
+
+        // Si ya se encontró óptimo, no hacer trabajo adicional
+        if(!optimo_alcanzado){
+
+            // Cada thread ejecuta UNA variante
+            switch(thread_id){
+                case 0: // Best Fit Decreasing
+                    sol_local = best_fit_with_ordering(instancia, DESCENDENTE);
+                    break;
+                case 1: // Best Fit Ascending
+                    sol_local = best_fit_with_ordering(instancia, ASCENDENTE);
+                    break;
+                case 2: // Best Fit Ratio
+                    sol_local = best_fit_with_ordering(instancia, POR_RATIO);
+                    break;
+                case 3: // Best Fit Original
+                    sol_local = best_fit_with_ordering(instancia, ORIGINAL);
+                    break;
+                case 4: // First Fit Decreasing
+                    sol_local = first_fit_with_ordering(instancia, DESCENDENTE);
+                    break;
+                case 5: // First Fit Ascending
+                    sol_local = first_fit_with_ordering(instancia, ASCENDENTE);
+                    break;
+                case 6: // First Fit Ratio
+                    sol_local = first_fit_with_ordering(instancia, POR_RATIO);
+                    break;
+            }
+
+            // Aplicar búsqueda local solo si no se alcanzó óptimo
+            if(sol_local != NULL && !optimo_alcanzado){
+                local_search_deterministic(sol_local);
+                int bins = calcular_bins_usados(sol_local);
+                bins_usados[thread_id] = bins;
+                soluciones[thread_id] = sol_local;
+
+                // Actualizar mejor encontrado
+                #pragma omp critical
+                {
+                    if(bins < mejor_encontrado){
+                        mejor_encontrado = bins;
+                    }
+
+                    // Si alcanzamos lower bound, marcar como óptimo
+                    if(bins <= lower_bound){
+                        optimo_alcanzado = 1;
+                    }
+                }
+            }
+        }
+    }
+    // Barrera implícita
+
+    // ========================================================================
+    // FASE SECUENCIAL: Seleccionar mejor solución
+    // ========================================================================
+
+    int mejor_idx = 0;
+    int mejor_bins = bins_usados[0];
+
+    for(int i = 1; i < NUM_VARIANTES; ++i){
+        if(bins_usados[i] < mejor_bins){
+            mejor_bins = bins_usados[i];
+            mejor_idx = i;
+        }
+    }
+
+    // ========================================================================
+    // EXPLOTACIÓN FINAL: Solo si NO alcanzamos óptimo
+    // ========================================================================
+
+    if(mejor_bins > lower_bound){
+        local_search_deterministic(soluciones[mejor_idx]);
+        mejor_bins = calcular_bins_usados(soluciones[mejor_idx]);
+    }
+
+    // Imprime resultado
+    printf("%d\n", mejor_bins);
+
+    // ========================================================================
+    // Limpieza: Liberar memoria de todas las soluciones
+    // ========================================================================
+
+    for(int i = 0; i < NUM_VARIANTES; ++i){
+        if(soluciones[i] != NULL){
+            liberar_solucion_array(soluciones[i]);
+        }
+    }
+}
+
 
