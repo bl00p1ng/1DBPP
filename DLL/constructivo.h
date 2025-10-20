@@ -43,6 +43,12 @@ typedef enum TipoOrdenamiento{
     ORIGINAL       // Sin ordenar (orden de entrada)
 } TipoOrdenamiento;
 
+//Enumeración para criterios de selección de bin
+typedef enum CriterioSeleccion{
+    BEST_FIT,      // Mejor ajuste (minimiza espacio residual)
+    FIRST_FIT      // Primer ajuste (primer bin donde quepa)
+} CriterioSeleccion;
+
 //Estructura auxiliar para ordenamiento de ítems por peso
 typedef struct ItemIndexado{
     int id;        // Índice original del ítem en la instancia
@@ -105,7 +111,9 @@ void multi_start_parallel_optimized(Instancia * instancia);
 MemoryPool * crear_memory_pool(int max_items, int max_bins);
 void liberar_memory_pool(MemoryPool * pool);
 SolucionArray * best_fit_with_ordering_pooled(Instancia * instancia, TipoOrdenamiento tipo, MemoryPool * pool);
+SolucionArray * bin_packing_pooled(Instancia * instancia, TipoOrdenamiento orden, CriterioSeleccion criterio, MemoryPool * pool);
 void multi_start_parallel_con_pool(Instancia * instancia);
+void multi_start_parallel_optimizado_final(Instancia * instancia);
 
 #endif
 
