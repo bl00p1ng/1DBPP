@@ -1383,6 +1383,8 @@ void multi_start_parallel(Instancia * instancia){
     // ========================================================================
     // EXPLOTACIÓN FINAL: Búsqueda local intensiva en la mejor solución
     // ========================================================================
+    // Aplicar búsqueda local ADICIONAL a la mejor solución encontrada
+    // Esto puede encontrar mejoras que el thread individual no encontró
 
     local_search_deterministic(soluciones[mejor_idx]);
     int bins_finales = calcular_bins_usados(soluciones[mejor_idx]);
@@ -1394,6 +1396,238 @@ void multi_start_parallel(Instancia * instancia){
     // Limpieza: Liberar memoria de todas las soluciones
     // ========================================================================
 
+    for(int i = 0; i < NUM_VARIANTES; ++i){
+        if(soluciones[i] != NULL){
+            liberar_solucion_array(soluciones[i]);
+        }
+    }
+}
+
+// ============================================================================
+// POOL DE MEMORIA (FASE 4) - Reducir malloc/free
+// ============================================================================
+
+/**
+ * Crea un pool de memoria pre-alocada para reducir overhead de malloc/free.
+ *
+ * @param max_items Número máximo de ítems soportado
+ * @param max_bins Número máximo de bins soportado
+ * @return Puntero al pool creado
+ */
+MemoryPool * crear_memory_pool(int max_items, int max_bins){
+    MemoryPool * pool = (MemoryPool *)malloc(sizeof(MemoryPool));
+
+    pool->capacidad_maxima_items = max_items;
+    pool->capacidad_maxima_bins = max_bins;
+
+    // Pre-alocar buffers grandes
+    pool->buffer_asignaciones = (int *)malloc(sizeof(int) * max_items);
+    pool->buffer_pesos = (int *)malloc(sizeof(int) * max_bins);
+    pool->buffer_capacidades = (int *)malloc(sizeof(int) * max_bins);
+    pool->buffer_items_indexados = (int *)malloc(sizeof(ItemIndexado) * max_items);
+
+    return pool;
+}
+
+/**
+ * Libera memoria del pool.
+ */
+void liberar_memory_pool(MemoryPool * pool){
+    if(pool == NULL) return;
+
+    free(pool->buffer_asignaciones);
+    free(pool->buffer_pesos);
+    free(pool->buffer_capacidades);
+    free(pool->buffer_items_indexados);
+    free(pool);
+}
+
+/**
+ * Versión optimizada de best_fit_with_ordering que usa pool de memoria.
+ * Reduce drásticamente las llamadas a malloc/free.
+ */
+SolucionArray * best_fit_with_ordering_pooled(Instancia * instancia, TipoOrdenamiento tipo, MemoryPool * pool){
+
+    // Usar buffer del pool en lugar de malloc
+    ItemIndexado * items_indexados = (ItemIndexado *)pool->buffer_items_indexados;
+
+    // Copia ítems y calcula ratios
+    int * it_items = instancia->items;
+    for(int i = 0; i < instancia->numero_items; ++i){
+        items_indexados[i].id = i;
+        items_indexados[i].peso = *it_items;
+        items_indexados[i].ratio = (double)(*it_items) / (double)instancia->capacidad;
+        ++it_items;
+    }
+
+    // Ordenamiento según tipo
+    switch(tipo){
+        case DESCENDENTE:
+            qsort(items_indexados, instancia->numero_items,
+                  sizeof(ItemIndexado), comparar_items_descendente);
+            break;
+        case ASCENDENTE:
+            qsort(items_indexados, instancia->numero_items,
+                  sizeof(ItemIndexado), comparar_items_ascendente);
+            break;
+        case POR_RATIO:
+            qsort(items_indexados, instancia->numero_items,
+                  sizeof(ItemIndexado), comparar_items_ratio);
+            break;
+        case ORIGINAL:
+            break;
+    }
+
+    // Usar buffers del pool
+    int * peso_temp_bins = pool->buffer_pesos;
+    int * asignacion_temp = pool->buffer_asignaciones;
+
+    // Inicializar a cero
+    for(int i = 0; i < pool->capacidad_maxima_bins; ++i){
+        peso_temp_bins[i] = 0;
+    }
+
+    int numero_bins_actual = 0;
+
+    // Ejecutar Best Fit
+    for(int i = 0; i < instancia->numero_items; ++i){
+        ItemIndexado item_actual = items_indexados[i];
+
+        // Busca el mejor bin
+        int mejor_bin = -1;
+        int menor_espacio_residual = instancia->capacidad + 1;
+
+        for(int j = 0; j < numero_bins_actual; ++j){
+            int espacio_residual = instancia->capacidad -
+                                  (peso_temp_bins[j] + item_actual.peso);
+
+            if(espacio_residual >= 0 && espacio_residual < menor_espacio_residual){
+                mejor_bin = j;
+                menor_espacio_residual = espacio_residual;
+            }
+        }
+
+        // Asigna al mejor bin o abre uno nuevo
+        if(mejor_bin != -1){
+            asignacion_temp[item_actual.id] = mejor_bin;
+            peso_temp_bins[mejor_bin] += item_actual.peso;
+        } else {
+            asignacion_temp[item_actual.id] = numero_bins_actual;
+            peso_temp_bins[numero_bins_actual] = item_actual.peso;
+            numero_bins_actual++;
+        }
+    }
+
+    // Crear SolucionArray (aún usa malloc, pero solo 1 vez)
+    SolucionArray * solucion = (SolucionArray *)malloc(sizeof(SolucionArray));
+    solucion->asignacion_bins = (int *)malloc(sizeof(int) * instancia->numero_items);
+    solucion->peso_bins = (int *)malloc(sizeof(int) * numero_bins_actual);
+    solucion->capacidad_residual = (int *)malloc(sizeof(int) * numero_bins_actual);
+    solucion->pesos_items = (int *)malloc(sizeof(int) * instancia->numero_items);
+
+    solucion->numero_bins = numero_bins_actual;
+    solucion->capacidad_bin = instancia->capacidad;
+    solucion->numero_items = instancia->numero_items;
+
+    // Copia datos desde buffers del pool
+    for(int i = 0; i < instancia->numero_items; ++i){
+        solucion->asignacion_bins[i] = asignacion_temp[i];
+    }
+
+    it_items = instancia->items;
+    for(int i = 0; i < instancia->numero_items; ++i){
+        solucion->pesos_items[i] = *it_items;
+        ++it_items;
+    }
+
+    for(int i = 0; i < numero_bins_actual; ++i){
+        solucion->peso_bins[i] = peso_temp_bins[i];
+        solucion->capacidad_residual[i] = instancia->capacidad - peso_temp_bins[i];
+    }
+
+    return solucion;
+}
+
+/**
+ * Versión con pool de memoria de multi_start_parallel.
+ * Cada thread tiene su propio pool para evitar contención.
+ */
+void multi_start_parallel_con_pool(Instancia * instancia){
+
+    const int NUM_VARIANTES = 7;
+    SolucionArray * soluciones[NUM_VARIANTES];
+    int bins_usados[NUM_VARIANTES];
+
+    // Inicializar arrays
+    for(int i = 0; i < NUM_VARIANTES; ++i){
+        soluciones[i] = NULL;
+        bins_usados[i] = instancia->numero_items + 1;
+    }
+
+    // FASE PARALELA con pool por thread
+    #pragma omp parallel num_threads(NUM_VARIANTES)
+    {
+        int thread_id = omp_get_thread_num();
+
+        // Cada thread crea su propio pool (sin contención)
+        MemoryPool * pool_local = crear_memory_pool(
+            instancia->numero_items,
+            instancia->numero_items  // Peor caso: 1 ítem por bin
+        );
+
+        SolucionArray * sol_local = NULL;
+
+        // Ejecutar variante usando pool
+        switch(thread_id){
+            case 0:
+                sol_local = best_fit_with_ordering_pooled(instancia, DESCENDENTE, pool_local);
+                break;
+            case 1:
+                sol_local = best_fit_with_ordering_pooled(instancia, ASCENDENTE, pool_local);
+                break;
+            case 2:
+                sol_local = best_fit_with_ordering_pooled(instancia, POR_RATIO, pool_local);
+                break;
+            case 3:
+                sol_local = best_fit_with_ordering_pooled(instancia, ORIGINAL, pool_local);
+                break;
+            case 4:
+                sol_local = best_fit_with_ordering_pooled(instancia, DESCENDENTE, pool_local);
+                break;
+            case 5:
+                sol_local = best_fit_with_ordering_pooled(instancia, ASCENDENTE, pool_local);
+                break;
+            case 6:
+                sol_local = best_fit_with_ordering_pooled(instancia, POR_RATIO, pool_local);
+                break;
+        }
+
+        // Búsqueda local
+        if(sol_local != NULL){
+            local_search_deterministic(sol_local);
+            bins_usados[thread_id] = calcular_bins_usados(sol_local);
+            soluciones[thread_id] = sol_local;
+        }
+
+        // Liberar pool del thread
+        liberar_memory_pool(pool_local);
+    }
+
+    // Seleccionar mejor
+    int mejor_idx = 0;
+    int mejor_bins = bins_usados[0];
+
+    for(int i = 1; i < NUM_VARIANTES; ++i){
+        if(bins_usados[i] < mejor_bins){
+            mejor_bins = bins_usados[i];
+            mejor_idx = i;
+        }
+    }
+
+    // Resultado (ya no aplicar búsqueda local redundante)
+    printf("%d\n", mejor_bins);
+
+    // Limpieza
     for(int i = 0; i < NUM_VARIANTES; ++i){
         if(soluciones[i] != NULL){
             liberar_solucion_array(soluciones[i]);

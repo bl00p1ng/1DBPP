@@ -62,6 +62,16 @@ typedef struct SolucionArray{
     int * pesos_items;         // Pesos de los ítems
 } SolucionArray;
 
+//Pool de memoria para reducir malloc/free
+typedef struct MemoryPool{
+    int * buffer_asignaciones;     // Buffer pre-alocado para asignaciones
+    int * buffer_pesos;            // Buffer pre-alocado para pesos
+    int * buffer_capacidades;      // Buffer pre-alocado para capacidades
+    int * buffer_items_indexados;  // Buffer pre-alocado para ItemIndexado
+    int capacidad_maxima_items;    // Tamaño máximo soportado
+    int capacidad_maxima_bins;     // Máximo de bins soportados
+} MemoryPool;
+
 //Funciones / Comportamiento - Constructivos básicos
 void mostrar_instancia(Instancia * instancia);
 void next_fit(Instancia * instancia);
@@ -90,6 +100,12 @@ SolucionArray * copiar_solucion(SolucionArray * original);
 //Funciones - Lower Bound y Optimizaciones (Fase 3)
 int calcular_lower_bound(Instancia * instancia);
 void multi_start_parallel_optimized(Instancia * instancia);
+
+//Funciones - Pool de Memoria (Fase 4)
+MemoryPool * crear_memory_pool(int max_items, int max_bins);
+void liberar_memory_pool(MemoryPool * pool);
+SolucionArray * best_fit_with_ordering_pooled(Instancia * instancia, TipoOrdenamiento tipo, MemoryPool * pool);
+void multi_start_parallel_con_pool(Instancia * instancia);
 
 #endif
 

@@ -84,6 +84,10 @@ if __name__ == "__main__":
     # void multi_start_parallel_optimized(Instancia * instancia){
     lib.multi_start_parallel_optimized.argtypes = [ctypes.POINTER(Instancia)]
     lib.multi_start_parallel_optimized.restype = None
+    # ------------------------------------------------------------------------
+    # void multi_start_parallel_con_pool(Instancia * instancia){
+    lib.multi_start_parallel_con_pool.argtypes = [ctypes.POINTER(Instancia)]
+    lib.multi_start_parallel_con_pool.restype = None
 
     # Cargar el diccionario instancia en un objeto compartido por Python y por C
     instancia = Instancia()
@@ -103,9 +107,9 @@ if __name__ == "__main__":
     # # Presentar el objeto mediante una función de C
     # lib.mostrar_instancia(ctypes.byref(instancia))
 
-    # Llamar a Multi-Start PARALELO 
+    # Llamar a Multi-Start PARALELO CON POOL (OpenMP + memoria optimizada)
     print(f"{rutaInstanica}", end=" ")
-    lib.multi_start_parallel(ctypes.byref(instancia))
+    lib.multi_start_parallel_con_pool(ctypes.byref(instancia))
     
     
     
