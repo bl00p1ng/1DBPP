@@ -77,6 +77,7 @@ SolucionArray * first_fit_with_ordering(Instancia * instancia, TipoOrdenamiento 
 void local_search_deterministic(SolucionArray * solucion);
 int try_swap_items(SolucionArray * solucion, int item1, int item2);
 int try_relocate_item(SolucionArray * solucion, int item_id);
+int try_empty_bin(SolucionArray * solucion, int bin_target);
 void compactar_bins(SolucionArray * solucion);
 int calcular_bins_usados(SolucionArray * solucion);
 void liberar_solucion_array(SolucionArray * solucion);

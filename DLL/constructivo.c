@@ -610,6 +610,112 @@ int try_relocate_item(SolucionArray * solucion, int item_id){
 }
 
 /**
+ * Intenta vaciar un bin completamente redistribuyendo sus ítems en otros bins.
+ *
+ * Esta función implementa el operador de "bin emptying", una técnica poderosa
+ * para reducir el número total de bins. Intenta reubicar todos los ítems de
+ * un bin target en otros bins existentes usando estrategia Best Fit.
+ *
+ * @param solucion Puntero a la estructura SolucionArray
+ * @param bin_target Índice del bin que se intentará vaciar
+ * @return 1 si se vació completamente el bin, 0 si no fue posible
+ *
+ * La función es determinística y no modifica la solución si no puede vaciar
+ * completamente el bin (all-or-nothing).
+ */
+int try_empty_bin(SolucionArray * solucion, int bin_target){
+
+    // No intentar vaciar bins ya vacíos
+    if(solucion->peso_bins[bin_target] == 0) return 0;
+
+    // Crear arrays temporales para guardar reubicaciones propuestas
+    // En caso de que no podamos vaciar completamente, no modificamos nada
+    int * nuevas_asignaciones = (int *)malloc(sizeof(int) * solucion->numero_items);
+    int items_a_reubicar = 0;
+
+    // Identificar ítems del bin target
+    for(int item = 0; item < solucion->numero_items; ++item){
+        if(solucion->asignacion_bins[item] == bin_target){
+            nuevas_asignaciones[items_a_reubicar] = item;
+            items_a_reubicar++;
+        }
+    }
+
+    // Crear copia temporal de capacidades residuales para simulación
+    int * capacidad_temp = (int *)malloc(sizeof(int) * solucion->numero_bins);
+    for(int i = 0; i < solucion->numero_bins; ++i){
+        capacidad_temp[i] = solucion->capacidad_residual[i];
+    }
+    // Liberar espacio del bin target en la simulación
+    capacidad_temp[bin_target] = solucion->capacidad_bin;
+
+    // Arrays para guardar las reubicaciones encontradas
+    int * destino_items = (int *)malloc(sizeof(int) * items_a_reubicar);
+    int items_reubicados = 0;
+
+    // Intentar reubicar cada ítem del bin usando Best Fit
+    for(int i = 0; i < items_a_reubicar; ++i){
+        int item_id = nuevas_asignaciones[i];
+        int peso = solucion->pesos_items[item_id];
+
+        // Buscar mejor bin (menor espacio residual) donde quepa
+        int mejor_bin = -1;
+        int menor_residual = solucion->capacidad_bin + 1;
+
+        for(int bin = 0; bin < solucion->numero_bins; ++bin){
+            if(bin == bin_target) continue; // No reubicar en el mismo bin
+
+            if(capacidad_temp[bin] >= peso){
+                int residual = capacidad_temp[bin] - peso;
+                if(residual < menor_residual){
+                    mejor_bin = bin;
+                    menor_residual = residual;
+                }
+            }
+        }
+
+        // Si no encontró bin para este ítem, falló el bin emptying
+        if(mejor_bin == -1){
+            free(nuevas_asignaciones);
+            free(capacidad_temp);
+            free(destino_items);
+            return 0; // No se pudo vaciar completamente
+        }
+
+        // Guardar reubicación y actualizar capacidades temporales
+        destino_items[i] = mejor_bin;
+        capacidad_temp[mejor_bin] -= peso;
+        items_reubicados++;
+    }
+
+    // ÉXITO: Todos los ítems tienen destino
+    // Aplicar reubicaciones a la solución real
+    for(int i = 0; i < items_a_reubicar; ++i){
+        int item_id = nuevas_asignaciones[i];
+        int nuevo_bin = destino_items[i];
+        int peso = solucion->pesos_items[item_id];
+
+        // Actualizar asignación del ítem
+        solucion->asignacion_bins[item_id] = nuevo_bin;
+
+        // Actualizar pesos y capacidades del nuevo bin
+        solucion->peso_bins[nuevo_bin] += peso;
+        solucion->capacidad_residual[nuevo_bin] -= peso;
+    }
+
+    // Vaciar completamente el bin target
+    solucion->peso_bins[bin_target] = 0;
+    solucion->capacidad_residual[bin_target] = solucion->capacidad_bin;
+
+    // Liberar memoria temporal
+    free(nuevas_asignaciones);
+    free(capacidad_temp);
+    free(destino_items);
+
+    return 1; // Bin vaciado exitosamente
+}
+
+/**
  * Compacta la solución eliminando bins vacíos y reindexando.
  *
  * Después de relocate, algunos bins pueden quedar vacíos. Esta función
@@ -711,17 +817,44 @@ void local_search_deterministic(SolucionArray * solucion){
         }
 
         // ====================================================================
-        // Fase 2: Intentar swap entre pares de ítems
+        // Fase 2: Intentar bin emptying (vaciar bins completos)
         // ====================================================================
-        for(int i = 0; i < solucion->numero_items - 1; ++i){
-            for(int j = i + 1; j < solucion->numero_items; ++j){
-                if(try_swap_items(solucion, i, j)){
-                    mejora_encontrada = 1;
-                    // First improvement
-                    break;
+        // Priorizar bins con pocos ítems (más fáciles de vaciar)
+        // Intentar desde el último bin hacia atrás (bins más recientes suelen tener menos ítems)
+        for(int bin = solucion->numero_bins - 1; bin >= 0; --bin){
+            if(try_empty_bin(solucion, bin)){
+                mejora_encontrada = 1;
+                // First improvement: bin vaciado exitosamente
+                break;
+            }
+        }
+
+        if(mejora_encontrada){
+            // Compacta después de bin emptying para eliminar bin vacío
+            compactar_bins(solucion);
+            continue;
+        }
+
+        // ====================================================================
+        // Fase 3: Intentar swap entre pares de ítems de bins DIFERENTES
+        // ====================================================================
+        // OPTIMIZACIÓN: Solo evaluar swaps entre bins diferentes
+        // Recorrer pares de bins y sus ítems (mucho más eficiente que O(n²))
+        for(int bin1 = 0; bin1 < solucion->numero_bins - 1 && !mejora_encontrada; ++bin1){
+            for(int bin2 = bin1 + 1; bin2 < solucion->numero_bins && !mejora_encontrada; ++bin2){
+                // Intentar swap entre ítems de bin1 y bin2
+                for(int item1 = 0; item1 < solucion->numero_items && !mejora_encontrada; ++item1){
+                    if(solucion->asignacion_bins[item1] != bin1) continue;
+
+                    for(int item2 = 0; item2 < solucion->numero_items && !mejora_encontrada; ++item2){
+                        if(solucion->asignacion_bins[item2] != bin2) continue;
+
+                        if(try_swap_items(solucion, item1, item2)){
+                            mejora_encontrada = 1;
+                        }
+                    }
                 }
             }
-            if(mejora_encontrada) break;
         }
     }
 
