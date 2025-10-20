@@ -2,6 +2,7 @@
 #include<stdlib.h>
 #include<stdio.h>
 // #include<stdout.h>
+#include<omp.h>
 
 #include"constructivo.h"
 
@@ -1278,6 +1279,126 @@ void multi_start_deterministic(Instancia * instancia){
 
     // Libera memoria
     liberar_solucion_array(mejor_solucion);
+}
+
+// ============================================================================
+// MULTI-START PARALELO CON OPENMP (FASE 2)
+// ============================================================================
+
+/**
+ * Ejecuta multi-start determinístico con paralelización OpenMP.
+ *
+ * Esta función implementa PARALELIZACIÓN del ciclo completo:
+ * CONSTRUCTIVO → EXPLOTACIÓN → EXPLORACIÓN en paralelo.
+ *
+ * Las 7 variantes se ejecutan simultáneamente en threads separados:
+ * - Best Fit Decreasing + Local Search
+ * - Best Fit Ascending + Local Search
+ * - Best Fit Ratio + Local Search
+ * - Best Fit Original + Local Search
+ * - First Fit Decreasing + Local Search
+ * - First Fit Ascending + Local Search
+ * - First Fit Ratio + Local Search
+ *
+ * Cada thread genera su solución independientemente, luego el thread
+ * principal selecciona la mejor.
+ *
+ * @param instancia Puntero a la estructura Instancia con los datos del problema
+ *
+ * Speedup esperado: ~5-6x en sistemas con 7+ cores disponibles
+ */
+void multi_start_parallel(Instancia * instancia){
+
+    // ========================================================================
+    // Preparación: Arrays para almacenar resultados de cada variante
+    // ========================================================================
+
+    const int NUM_VARIANTES = 7;
+    SolucionArray * soluciones[NUM_VARIANTES];
+    int bins_usados[NUM_VARIANTES];
+
+    // Inicializar arrays
+    for(int i = 0; i < NUM_VARIANTES; ++i){
+        soluciones[i] = NULL;
+        bins_usados[i] = instancia->numero_items + 1; // Peor caso imposible
+    }
+
+    // ========================================================================
+    // FASE PARALELA: Ejecutar 7 variantes simultáneamente
+    // ========================================================================
+
+    #pragma omp parallel num_threads(NUM_VARIANTES)
+    {
+        int thread_id = omp_get_thread_num();
+        SolucionArray * sol_local = NULL;
+
+        // Cada thread ejecuta UNA variante
+        switch(thread_id){
+            case 0: // Best Fit Decreasing
+                sol_local = best_fit_with_ordering(instancia, DESCENDENTE);
+                break;
+            case 1: // Best Fit Ascending
+                sol_local = best_fit_with_ordering(instancia, ASCENDENTE);
+                break;
+            case 2: // Best Fit Ratio
+                sol_local = best_fit_with_ordering(instancia, POR_RATIO);
+                break;
+            case 3: // Best Fit Original
+                sol_local = best_fit_with_ordering(instancia, ORIGINAL);
+                break;
+            case 4: // First Fit Decreasing
+                sol_local = first_fit_with_ordering(instancia, DESCENDENTE);
+                break;
+            case 5: // First Fit Ascending
+                sol_local = first_fit_with_ordering(instancia, ASCENDENTE);
+                break;
+            case 6: // First Fit Ratio
+                sol_local = first_fit_with_ordering(instancia, POR_RATIO);
+                break;
+        }
+
+        // Aplicar búsqueda local a la solución generada
+        if(sol_local != NULL){
+            local_search_deterministic(sol_local);
+            bins_usados[thread_id] = calcular_bins_usados(sol_local);
+            soluciones[thread_id] = sol_local;
+        }
+    }
+    // Barrera implícita: todos los threads terminan aquí
+
+    // ========================================================================
+    // FASE SECUENCIAL: Seleccionar mejor solución
+    // ========================================================================
+
+    int mejor_idx = 0;
+    int mejor_bins = bins_usados[0];
+
+    for(int i = 1; i < NUM_VARIANTES; ++i){
+        if(bins_usados[i] < mejor_bins){
+            mejor_bins = bins_usados[i];
+            mejor_idx = i;
+        }
+    }
+
+    // ========================================================================
+    // EXPLOTACIÓN FINAL: Búsqueda local intensiva en la mejor solución
+    // ========================================================================
+
+    local_search_deterministic(soluciones[mejor_idx]);
+    int bins_finales = calcular_bins_usados(soluciones[mejor_idx]);
+
+    // Imprime resultado
+    printf("%d\n", bins_finales);
+
+    // ========================================================================
+    // Limpieza: Liberar memoria de todas las soluciones
+    // ========================================================================
+
+    for(int i = 0; i < NUM_VARIANTES; ++i){
+        if(soluciones[i] != NULL){
+            liberar_solucion_array(soluciones[i]);
+        }
+    }
 }
 
 

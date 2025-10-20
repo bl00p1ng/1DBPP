@@ -76,6 +76,10 @@ if __name__ == "__main__":
     # void multi_start_deterministic(Instancia * instancia){
     lib.multi_start_deterministic.argtypes = [ctypes.POINTER(Instancia)]
     lib.multi_start_deterministic.restype = None
+    # ------------------------------------------------------------------------
+    # void multi_start_parallel(Instancia * instancia){
+    lib.multi_start_parallel.argtypes = [ctypes.POINTER(Instancia)]
+    lib.multi_start_parallel.restype = None
 
     # Cargar el diccionario instancia en un objeto compartido por Python y por C
     instancia = Instancia()
@@ -95,9 +99,9 @@ if __name__ == "__main__":
     # # Presentar el objeto mediante una función de C
     # lib.mostrar_instancia(ctypes.byref(instancia))
 
-    # Llamar a Multi-Start Determinístico (Constructivo + Explotación + Exploración)
+    # Llamar a Multi-Start PARALELO con OpenMP (Constructivo + Explotación + Exploración)
     print(f"{rutaInstanica}", end=" ")
-    lib.multi_start_deterministic(ctypes.byref(instancia))
+    lib.multi_start_parallel(ctypes.byref(instancia))
     
     
     

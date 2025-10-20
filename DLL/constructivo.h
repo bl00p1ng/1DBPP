@@ -84,6 +84,7 @@ void liberar_solucion_array(SolucionArray * solucion);
 
 //Funciones - Multi-Start Determinístico (Exploración)
 void multi_start_deterministic(Instancia * instancia);
+void multi_start_parallel(Instancia * instancia);
 SolucionArray * copiar_solucion(SolucionArray * original);
 
 #endif
