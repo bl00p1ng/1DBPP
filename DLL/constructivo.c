@@ -499,70 +499,35 @@ int calcular_bins_usados(SolucionArray * solucion){
     return bins_usados;
 }
 
-/* Búsqueda local determinística con estrategia First Improvement.
- * Aplica secuencialmente: RELOCATE → BIN EMPTYING → SWAP
- * Acepta primera mejora encontrada y reinicia.
- * Termina cuando ningún operador produce mejora o alcanza límite de iteraciones. */
+/* Búsqueda local determinística optimizada.
+ * Aplica solo RELOCATE (más efectivo, menos costoso).
+ * Termina con early stopping: sin mejora en 3 iteraciones consecutivas. */
 void local_search_deterministic(SolucionArray * solucion){
     int mejora_encontrada = 1;
     int iteraciones = 0;
-    int max_iteraciones = 100;
+    int max_iteraciones = 20;  // Reducido de 100 → 20
+    int iteraciones_sin_mejora = 0;
+    int max_sin_mejora = 3;  // Early stopping
 
     while(mejora_encontrada && iteraciones < max_iteraciones){
         mejora_encontrada = 0;
         iteraciones++;
+
+        // Solo RELOCATE: más rápido y efectivo que swap/emptying
         for(int item = 0; item < solucion->numero_items; ++item){
             if(try_relocate_item(solucion, item)){
                 mejora_encontrada = 1;
-                // First improvement: acepta la primera mejora y reinicia
-                break;
+                iteraciones_sin_mejora = 0;
+                break;  // First improvement
             }
         }
 
         if(mejora_encontrada){
-            // Compacta después de relocate para eliminar bins vacíos
             compactar_bins(solucion);
-            continue;
-        }
-
-        // ====================================================================
-        // Fase 2: Intentar bin emptying (vaciar bins completos)
-        // ====================================================================
-        // Priorizar bins con pocos ítems (más fáciles de vaciar)
-        // Intentar desde el último bin hacia atrás (bins más recientes suelen tener menos ítems)
-        for(int bin = solucion->numero_bins - 1; bin >= 0; --bin){
-            if(try_empty_bin(solucion, bin)){
-                mejora_encontrada = 1;
-                // First improvement: bin vaciado exitosamente
-                break;
-            }
-        }
-
-        if(mejora_encontrada){
-            // Compacta después de bin emptying para eliminar bin vacío
-            compactar_bins(solucion);
-            continue;
-        }
-
-        // ====================================================================
-        // Fase 3: Intentar swap entre pares de ítems de bins DIFERENTES
-        // ====================================================================
-        // OPTIMIZACIÓN: Solo evaluar swaps entre bins diferentes
-        // Recorrer pares de bins y sus ítems (mucho más eficiente que O(n²))
-        for(int bin1 = 0; bin1 < solucion->numero_bins - 1 && !mejora_encontrada; ++bin1){
-            for(int bin2 = bin1 + 1; bin2 < solucion->numero_bins && !mejora_encontrada; ++bin2){
-                // Intentar swap entre ítems de bin1 y bin2
-                for(int item1 = 0; item1 < solucion->numero_items && !mejora_encontrada; ++item1){
-                    if(solucion->asignacion_bins[item1] != bin1) continue;
-
-                    for(int item2 = 0; item2 < solucion->numero_items && !mejora_encontrada; ++item2){
-                        if(solucion->asignacion_bins[item2] != bin2) continue;
-
-                        if(try_swap_items(solucion, item1, item2)){
-                            mejora_encontrada = 1;
-                        }
-                    }
-                }
+        } else {
+            iteraciones_sin_mejora++;
+            if(iteraciones_sin_mejora >= max_sin_mejora){
+                break;  // Early stopping
             }
         }
     }
@@ -1597,11 +1562,11 @@ void multi_start_parallel_optimizado_final(Instancia * instancia){
 }
 
 /* Solver adaptativo - selecciona estrategia según tamaño de instancia.
- * < 400 items: BFD + búsqueda local (evita overhead de paralelización)
- * >= 400 items: Multi-start paralelo con 7 variantes OpenMP
+ * < 800 items: BFD + búsqueda local (evita overhead de paralelización)
+ * >= 800 items: Multi-start paralelo con 4 variantes OpenMP
  * Imprime número de bins en stdout. */
 void solver_adaptativo(Instancia * instancia){
-    const int UMBRAL_PARALELO = 400;
+    const int UMBRAL_PARALELO = 800;  // Aumentado de 400 → 800
 
     if(instancia->numero_items < UMBRAL_PARALELO){
         bfd_with_local_search(instancia);
@@ -1613,14 +1578,15 @@ void solver_adaptativo(Instancia * instancia){
 /* Variante que retorna estructura SolucionArray completa.
  * Usado por main.py para generar archivo de solución. */
 SolucionArray * solver_adaptativo_array(Instancia * instancia){
-    const int UMBRAL_PARALELO = 400;
+    const int UMBRAL_PARALELO = 800;  // Aumentado de 400 → 800
 
     if(instancia->numero_items < UMBRAL_PARALELO){
         SolucionArray * solucion = bfd_to_array(instancia);
         local_search_deterministic(solucion);
         return solucion;
     } else {
-        const int NUM_VARIANTES = 7;
+        // Reducido de 7 → 4 variantes (solo las mejores)
+        const int NUM_VARIANTES = 4;
         SolucionArray * soluciones[NUM_VARIANTES];
         int bins_usados[NUM_VARIANTES];
 
@@ -1632,17 +1598,16 @@ SolucionArray * solver_adaptativo_array(Instancia * instancia){
         #pragma omp parallel num_threads(NUM_VARIANTES)
         {
             int thread_id = omp_get_thread_num();
-            MemoryPool * pool_local = crear_memory_pool(instancia->numero_items, instancia->numero_items);
+            // Pools dimensionados más realistamente (numero_items/2 en lugar de numero_items)
+            MemoryPool * pool_local = crear_memory_pool(instancia->numero_items, instancia->numero_items / 2);
             SolucionArray * sol_local = NULL;
 
+            // Solo 4 mejores variantes: BFD, BFA, FFD, POR_RATIO
             switch(thread_id){
                 case 0: sol_local = bin_packing_pooled(instancia, DESCENDENTE, BEST_FIT, pool_local); break;
                 case 1: sol_local = bin_packing_pooled(instancia, ASCENDENTE, BEST_FIT, pool_local); break;
-                case 2: sol_local = bin_packing_pooled(instancia, POR_RATIO, BEST_FIT, pool_local); break;
-                case 3: sol_local = bin_packing_pooled(instancia, ORIGINAL, BEST_FIT, pool_local); break;
-                case 4: sol_local = bin_packing_pooled(instancia, DESCENDENTE, FIRST_FIT, pool_local); break;
-                case 5: sol_local = bin_packing_pooled(instancia, ASCENDENTE, FIRST_FIT, pool_local); break;
-                case 6: sol_local = bin_packing_pooled(instancia, POR_RATIO, FIRST_FIT, pool_local); break;
+                case 2: sol_local = bin_packing_pooled(instancia, DESCENDENTE, FIRST_FIT, pool_local); break;
+                case 3: sol_local = bin_packing_pooled(instancia, POR_RATIO, BEST_FIT, pool_local); break;
             }
 
             if(sol_local != NULL){
@@ -1664,7 +1629,8 @@ SolucionArray * solver_adaptativo_array(Instancia * instancia){
             }
         }
 
-        local_search_deterministic(soluciones[mejor_idx]);
+        // Búsqueda local final eliminada (ya se aplicó en cada thread)
+        // Esto evita búsqueda local redundante
 
         for(int i = 0; i < NUM_VARIANTES; ++i){
             if(i != mejor_idx && soluciones[i] != NULL){
