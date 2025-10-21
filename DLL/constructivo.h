@@ -115,5 +115,8 @@ SolucionArray * bin_packing_pooled(Instancia * instancia, TipoOrdenamiento orden
 void multi_start_parallel_con_pool(Instancia * instancia);
 void multi_start_parallel_optimizado_final(Instancia * instancia);
 
+//Solver adaptativo
+void solver_adaptativo(Instancia * instancia);
+
 #endif
 

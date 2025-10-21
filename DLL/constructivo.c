@@ -1986,9 +1986,6 @@ SolucionArray * bin_packing_pooled(Instancia * instancia, TipoOrdenamiento orden
     return solucion;
 }
 
-/**
- * Versión final optimizada con las 7 variantes correctas usando función genérica.
- */
 void multi_start_parallel_optimizado_final(Instancia * instancia){
 
     const int NUM_VARIANTES = 7;
@@ -2011,27 +2008,26 @@ void multi_start_parallel_optimizado_final(Instancia * instancia){
 
         SolucionArray * sol_local = NULL;
 
-        // 7 variantes usando la función genérica
         switch(thread_id){
-            case 0: // Best Fit Decreasing
+            case 0:
                 sol_local = bin_packing_pooled(instancia, DESCENDENTE, BEST_FIT, pool_local);
                 break;
-            case 1: // Best Fit Ascending
+            case 1:
                 sol_local = bin_packing_pooled(instancia, ASCENDENTE, BEST_FIT, pool_local);
                 break;
-            case 2: // Best Fit Ratio
+            case 2:
                 sol_local = bin_packing_pooled(instancia, POR_RATIO, BEST_FIT, pool_local);
                 break;
-            case 3: // Best Fit Original
+            case 3:
                 sol_local = bin_packing_pooled(instancia, ORIGINAL, BEST_FIT, pool_local);
                 break;
-            case 4: // First Fit Decreasing
+            case 4:
                 sol_local = bin_packing_pooled(instancia, DESCENDENTE, FIRST_FIT, pool_local);
                 break;
-            case 5: // First Fit Ascending
+            case 5:
                 sol_local = bin_packing_pooled(instancia, ASCENDENTE, FIRST_FIT, pool_local);
                 break;
-            case 6: // First Fit Ratio
+            case 6:
                 sol_local = bin_packing_pooled(instancia, POR_RATIO, FIRST_FIT, pool_local);
                 break;
         }
@@ -2045,7 +2041,6 @@ void multi_start_parallel_optimizado_final(Instancia * instancia){
         liberar_memory_pool(pool_local);
     }
 
-    // Seleccionar mejor
     int mejor_idx = 0;
     int mejor_bins = bins_usados[0];
 
@@ -2056,17 +2051,25 @@ void multi_start_parallel_optimizado_final(Instancia * instancia){
         }
     }
 
-    // Explotación final
     local_search_deterministic(soluciones[mejor_idx]);
     int bins_finales = calcular_bins_usados(soluciones[mejor_idx]);
 
     printf("%d\n", bins_finales);
 
-    // Limpieza
     for(int i = 0; i < NUM_VARIANTES; ++i){
         if(soluciones[i] != NULL){
             liberar_solucion_array(soluciones[i]);
         }
+    }
+}
+
+void solver_adaptativo(Instancia * instancia){
+    const int UMBRAL_PARALELO = 400;
+
+    if(instancia->numero_items < UMBRAL_PARALELO){
+        bfd_with_local_search(instancia);
+    } else {
+        multi_start_parallel_optimizado_final(instancia);
     }
 }
 
