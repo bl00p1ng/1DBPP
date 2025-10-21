@@ -1,123 +1,126 @@
 #ifndef constructivo_H
 #define constructivo_H
 
-//Definir los tipos tanto de abstracciones como de funciones / comportamiento
-
-
-//Instancia (Clase sin métodos / atributos)
+/* Representa una instancia del problema 1D-BPP */
 typedef struct Instancia{
-    char nombre_instancia[100]; //Arreglo
+    char nombre_instancia[100];
     int capacidad;
     int numero_items;
     int * items;
 } Instancia;
 
-//Item
+/* Nodo de lista enlazada que representa un ítem dentro de un contenedor */
 typedef struct Item{
     int id;
     int peso;
-    struct Item * sig;   
+    struct Item * sig;
 }Item;
 
-//Contenedor
+/* Nodo de lista enlazada que representa un bin con sus ítems asignados */
 typedef struct Contenedor{
     Item * cabeza;
-    Item * cola;    
+    Item * cola;
     int peso_acumulado;
     int numero_items;
-    struct Contenedor * sig;   
+    struct Contenedor * sig;
 }Contenedor;
 
-//Solución
+/* Representa una solución como lista enlazada de contenedores */
 typedef struct Solucion{
     Contenedor * cabeza;
-    Contenedor * cola;    
+    Contenedor * cola;
     int numero_contenedores;
 }Solucion;
 
-//Enumeración para tipos de ordenamiento en constructivos
+/* Estrategias de ordenamiento de ítems antes del empaque */
 typedef enum TipoOrdenamiento{
-    DESCENDENTE,   // Mayor a menor peso (BFD clásico)
-    ASCENDENTE,    // Menor a mayor peso
-    POR_RATIO,     // Por ratio peso/capacidad descendente
-    ORIGINAL       // Sin ordenar (orden de entrada)
+    DESCENDENTE,    /* Peso descendente (BFD clásico) */
+    ASCENDENTE,     /* Peso ascendente */
+    POR_RATIO,      /* Ratio peso/capacidad descendente */
+    ORIGINAL        /* Sin ordenar */
 } TipoOrdenamiento;
 
-//Enumeración para criterios de selección de bin
+/* Criterios de selección de bin durante el empaque */
 typedef enum CriterioSeleccion{
-    BEST_FIT,      // Mejor ajuste (minimiza espacio residual)
-    FIRST_FIT      // Primer ajuste (primer bin donde quepa)
+    BEST_FIT,       /* Minimiza espacio residual */
+    FIRST_FIT       /* Primera opción factible */
 } CriterioSeleccion;
 
-//Estructura auxiliar para ordenamiento de ítems por peso
+/* Estructura auxiliar para mantener índice original durante ordenamiento */
 typedef struct ItemIndexado{
-    int id;        // Índice original del ítem en la instancia
-    int peso;      // Peso del ítem
-    double ratio;  // Ratio peso/capacidad (para ordenamiento por ratio)
+    int id;
+    int peso;
+    double ratio;
 } ItemIndexado;
 
-//Estructura de solución basada en arrays para búsqueda local eficiente
-//Representa la asignación de cada ítem a un bin específico
+/* Representación basada en arrays para búsqueda local eficiente.
+ * Permite acceso O(1) a asignaciones y pesos en lugar de O(n) con listas. */
 typedef struct SolucionArray{
-    int * asignacion_bins;     // Array: asignacion_bins[item_id] = bin_id
-    int * peso_bins;           // Array: peso acumulado de cada bin
-    int * capacidad_residual;  // Array: espacio libre en cada bin
-    int numero_bins;           // Número total de bins utilizados
-    int capacidad_bin;         // Capacidad de cada bin
-    int numero_items;          // Número total de ítems
-    int * pesos_items;         // Pesos de los ítems
+    int * asignacion_bins;      /* asignacion_bins[item_id] = bin_id */
+    int * peso_bins;            /* Peso acumulado por bin */
+    int * capacidad_residual;   /* Espacio libre por bin */
+    int numero_bins;
+    int capacidad_bin;
+    int numero_items;
+    int * pesos_items;
 } SolucionArray;
 
-//Pool de memoria para reducir malloc/free
+/* Pool de memoria prealocada para reducir overhead de malloc/free */
 typedef struct MemoryPool{
-    int * buffer_asignaciones;     // Buffer pre-alocado para asignaciones
-    int * buffer_pesos;            // Buffer pre-alocado para pesos
-    int * buffer_capacidades;      // Buffer pre-alocado para capacidades
-    int * buffer_items_indexados;  // Buffer pre-alocado para ItemIndexado
-    int capacidad_maxima_items;    // Tamaño máximo soportado
-    int capacidad_maxima_bins;     // Máximo de bins soportados
+    int * buffer_asignaciones;
+    int * buffer_pesos;
+    int * buffer_capacidades;
+    int * buffer_items_indexados;
+    int capacidad_maxima_items;
+    int capacidad_maxima_bins;
 } MemoryPool;
 
-//Funciones / Comportamiento - Constructivos básicos
+/* Funciones de utilidad para debug */
 void mostrar_instancia(Instancia * instancia);
-void next_fit(Instancia * instancia);
-void best_fit_decreasing(Instancia * instancia);
 void mostrar_solucion(Solucion * solucion);
 void liberar_solucion(Solucion * solucion);
 
-//Funciones - Búsqueda Local Determinística
-void bfd_with_local_search(Instancia * instancia);
-SolucionArray * bfd_to_array(Instancia * instancia);
+/* Heurísticas constructivas básicas */
+void next_fit(Instancia * instancia);                      /* O(n), ratio 2-aproximación */
+void best_fit_decreasing(Instancia * instancia);           /* O(n²), ratio 11/9 OPT */
+
+/* Constructivo + Explotación */
+void bfd_with_local_search(Instancia * instancia);         /* BFD + búsqueda local */
+SolucionArray * bfd_to_array(Instancia * instancia);       /* Convierte BFD a formato array */
+
+/* Constructivos con ordenamiento configurable */
 SolucionArray * best_fit_with_ordering(Instancia * instancia, TipoOrdenamiento tipo);
 SolucionArray * first_fit_with_ordering(Instancia * instancia, TipoOrdenamiento tipo);
-void local_search_deterministic(SolucionArray * solucion);
+
+/* Operadores de búsqueda local determinística */
+void local_search_deterministic(SolucionArray * solucion); /* Aplica relocate, swap y bin emptying */
 int try_swap_items(SolucionArray * solucion, int item1, int item2);
 int try_relocate_item(SolucionArray * solucion, int item_id);
 int try_empty_bin(SolucionArray * solucion, int bin_target);
-void compactar_bins(SolucionArray * solucion);
+void compactar_bins(SolucionArray * solucion);             /* Elimina bins vacíos */
 int calcular_bins_usados(SolucionArray * solucion);
 void liberar_solucion_array(SolucionArray * solucion);
 
-//Funciones - Multi-Start Determinístico (Exploración)
-void multi_start_deterministic(Instancia * instancia);
-void multi_start_parallel(Instancia * instancia);
+/* Multi-start para exploración del espacio de soluciones */
+void multi_start_deterministic(Instancia * instancia);     /* 7 variantes secuenciales */
+void multi_start_parallel(Instancia * instancia);          /* 7 variantes paralelas (OpenMP) */
+void multi_start_parallel_optimized(Instancia * instancia);/* Con early termination */
+void multi_start_parallel_optimizado_final(Instancia * instancia);
 SolucionArray * copiar_solucion(SolucionArray * original);
 
-//Funciones - Lower Bound y Optimizaciones (Fase 3)
-int calcular_lower_bound(Instancia * instancia);
-void multi_start_parallel_optimized(Instancia * instancia);
+/* Cálculo de cotas inferiores */
+int calcular_lower_bound(Instancia * instancia);           /* L0, L1, L2 bounds */
 
-//Funciones - Pool de Memoria (Fase 4)
+/* Pool de memoria para optimización */
 MemoryPool * crear_memory_pool(int max_items, int max_bins);
 void liberar_memory_pool(MemoryPool * pool);
 SolucionArray * best_fit_with_ordering_pooled(Instancia * instancia, TipoOrdenamiento tipo, MemoryPool * pool);
 SolucionArray * bin_packing_pooled(Instancia * instancia, TipoOrdenamiento orden, CriterioSeleccion criterio, MemoryPool * pool);
 void multi_start_parallel_con_pool(Instancia * instancia);
-void multi_start_parallel_optimizado_final(Instancia * instancia);
 
-//Solver adaptativo
-void solver_adaptativo(Instancia * instancia);
-SolucionArray * solver_adaptativo_array(Instancia * instancia);
+/* Solver principal - selecciona estrategia según tamaño de instancia */
+void solver_adaptativo(Instancia * instancia);             /* Umbral 400 items */
+SolucionArray * solver_adaptativo_array(Instancia * instancia);  /* Retorna solución completa */
 
 #endif
 

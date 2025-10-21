@@ -1,21 +1,15 @@
-//Definir la lógica / procesamiento
+/*
+ * Solver 1D-BPP con múltiples estrategias heurísticas y búsqueda local.
+ * Implementa constructivos (BFD, FFD), explotación (búsqueda local) y
+ * exploración (multi-start paralelo con OpenMP).
+ */
+
 #include<stdlib.h>
 #include<stdio.h>
-// #include<stdout.h>
 #include<omp.h>
-
 #include"constructivo.h"
 
-// typedef struct Instancia{
-//     char nombre_instancia[100]; //Arreglo
-//     int capacidad;
-//     int numero_items;
-//     int * items;
-// } Instancia;
-
 void mostrar_instancia(Instancia * instancia){
-
-    //Acceder a los atributos y presentarlos en pantalla
     printf("\n ---------- Caso de Estudio en C ----------\n");
     printf("\n Nombre: %s\n", instancia->nombre_instancia);
     printf("\n Capacidad: %d\n", instancia->capacidad);
@@ -27,245 +21,132 @@ void mostrar_instancia(Instancia * instancia){
         ++it_items;
     }
     printf("\n ---------------------------------------------\n");
-
 }
 
 void mostrar_solucion(Solucion * solucion){
-
     printf("\n ++++++++++++++++++++ Solución 1DBPP ++++++++++++\n");
-
-    //Apuntar al primer contenedor
     Contenedor * it_contenedores = solucion->cabeza;
     for(int i=0;i<solucion->numero_contenedores;++i){
-
-        printf("Contenedor %d, Peso Acumulado %d, Número de Items: %d\n",i,it_contenedores->peso_acumulado,it_contenedores->numero_items);
-
-        //Recorrer los ítems del contenedor
+        printf("Contenedor %d, Peso Acumulado %d, Número de Items: %d\n",
+               i,it_contenedores->peso_acumulado,it_contenedores->numero_items);
         Item * it_items_solucion = it_contenedores->cabeza;
         for(int j=0;j<it_contenedores->numero_items;++j){
-            
             printf("(%d) [%d]\n",it_items_solucion->id, it_items_solucion->peso);
-
-            it_items_solucion = it_items_solucion->sig; 
-
+            it_items_solucion = it_items_solucion->sig;
         }
-
         it_contenedores = it_contenedores->sig;
-
     }
-
     printf("\n +++++++++++++++++++++++++++++++++++++++\n");
-
 }
 
+/* Implementa heurística Next Fit.
+ * Complejidad: O(n)
+ * Ratio de aproximación: 2 * OPT
+ * Coloca cada ítem en el bin actual si cabe, sino abre uno nuevo. */
 void next_fit(Instancia * instancia){
-    
-    //Reservar memoria para la solución
-    Solucion * solucion = (Solucion * )malloc(sizeof(Solucion)*1);
+    Solucion * solucion = (Solucion *)malloc(sizeof(Solucion));
     solucion->cabeza = NULL;
     solucion->cola = NULL;
     solucion->numero_contenedores = 0;
 
-    //TODO: Cambiar criterio de ordenamiento de cómo vienen los ítems (pesos)
-    // Vector auxiliar o estructura auxiliar que mantenga el índice y el peso de cada una de las piezas que vamos a empacar
-
-    //Reservar memoria para el contenedor actual (inicialización)
-    Contenedor * contenedor_i = (Contenedor * )malloc(sizeof(Contenedor)*1);
+    Contenedor * contenedor_i = (Contenedor *)malloc(sizeof(Contenedor));
     contenedor_i->cabeza = NULL;
     contenedor_i->cola = NULL;
     contenedor_i->numero_items = 0;
     contenedor_i->peso_acumulado = 0;
     contenedor_i->sig = NULL;
 
-    //Movernos entre los ítems de la instancia (iterador)
     int * it_items = instancia->items;
-    
-    //Reservar memoria para el ítem actual
-    Item * item_i = (Item *)malloc(sizeof(Item)*1);
+    Item * item_i = (Item *)malloc(sizeof(Item));
     item_i->id = 0;
     item_i->peso = *it_items;
     item_i->sig = NULL;
 
-    //Agreguemos el ítem al contenedor (empacarlo)
     contenedor_i->cabeza = item_i;
     contenedor_i->cola = item_i;
-    contenedor_i->numero_items = contenedor_i->numero_items + 1;
-    contenedor_i->peso_acumulado = contenedor_i->peso_acumulado + item_i->peso;
+    contenedor_i->numero_items++;
+    contenedor_i->peso_acumulado += item_i->peso;
 
-    //Inicializar la solución con el contenedor que se acaba de crear
     solucion->cabeza = contenedor_i;
     solucion->cola = contenedor_i;
     solucion->numero_contenedores++;
 
-    //Recorrer las demás piezas
-    for(int i=1;i<instancia->numero_items;++i){
-        
-        //Apuntamos al siguiente peso        
+    for(int i=1; i<instancia->numero_items; ++i){
         ++it_items;
-
-        //Cargar la información del nuevo ítem
-        item_i = (Item *)malloc(sizeof(Item)*1);
+        item_i = (Item *)malloc(sizeof(Item));
         item_i->id = i;
         item_i->peso = *it_items;
         item_i->sig = NULL;
 
-        //Revisar si el nuevo ítem cabe en el contenedor actual
         if(contenedor_i->peso_acumulado + item_i->peso <= instancia->capacidad){
-
-            //Hay espacio, agregamos el ítem
             contenedor_i->cola->sig = item_i;
             contenedor_i->cola = item_i;
             contenedor_i->peso_acumulado += item_i->peso;
             contenedor_i->numero_items++;
-
-        }else{//Abrimos el nuevo contenedor y lo asociamos a la solución
-
-            //Reservar memoria para el nuevo contenedor
-            Contenedor * nuevo_contenedor = (Contenedor * )malloc(sizeof(Contenedor)*1);
+        } else {
+            Contenedor * nuevo_contenedor = (Contenedor *)malloc(sizeof(Contenedor));
             nuevo_contenedor->cabeza = item_i;
             nuevo_contenedor->cola = item_i;
             nuevo_contenedor->numero_items = 1;
             nuevo_contenedor->peso_acumulado = item_i->peso;
             nuevo_contenedor->sig = NULL;
 
-            //Actualización sobre solución
             solucion->cola->sig = nuevo_contenedor;
             solucion->cola = nuevo_contenedor;
             solucion->numero_contenedores++;
-
             contenedor_i = nuevo_contenedor;
         }
     }
 
-    // Salida para benchmarking: solo el número de contenedores
     printf("%d\n", solucion->numero_contenedores);
-
-    // Para debug detallado, descomentar mostrar_solucion():
-    // mostrar_solucion(solucion);
-
     liberar_solucion(solucion);
-
 }
 
 void liberar_solucion(Solucion * solucion){
+    if(solucion == NULL) return;
 
-    //Revisar si no está apuntando a ningún lado
-    if(solucion == NULL){
-        return;
-    }
-
-    //Apuntar al primer contenedor
-    Contenedor * it_contenedores = solucion->cabeza;    
-    
-    for(int i=0;i<solucion->numero_contenedores;++i){
-
-        
-        //Apuntar al contenedor siguiente
+    Contenedor * it_contenedores = solucion->cabeza;
+    for(int i=0; i<solucion->numero_contenedores; ++i){
         Contenedor * it_contenedor_siguiente = it_contenedores->sig;
-        
-
-        //Recorrer los ítems del contenedor
         Item * it_items_solucion = it_contenedores->cabeza;
-        for(int j=0;j<it_contenedores->numero_items;++j){
-
+        for(int j=0; j<it_contenedores->numero_items; ++j){
             Item * it_items_siguiente = it_items_solucion->sig;
-
-            //Liberando cada ítem del contenedor actual
             free(it_items_solucion);
-            it_items_solucion = it_items_siguiente;            
-
+            it_items_solucion = it_items_siguiente;
         }
-
-        //Liberar el contenedor actual
         free(it_contenedores);
         it_contenedores = it_contenedor_siguiente;
-        
-
     }
-
-    //Liberar memoria de la solución
     free(solucion);
-
-
 }
 
-/**
- * Función de comparación para qsort - ordena ítems en orden descendente por peso.
- * Utiliza convención de tercera persona para documentación.
- *
- * @param a Puntero al primer elemento ItemIndexado a comparar
- * @param b Puntero al segundo elemento ItemIndexado a comparar
- * @return Entero negativo si a > b, positivo si a < b, 0 si iguales
- *
- * La función compara dos ítems indexados por su peso para permitir el
- * ordenamiento descendente mediante qsort de la biblioteca estándar.
- */
+/* Comparadores para qsort */
 int comparar_items_descendente(const void * a, const void * b){
     ItemIndexado * item_a = (ItemIndexado *)a;
     ItemIndexado * item_b = (ItemIndexado *)b;
-
-    // Retorna positivo si item_b tiene mayor peso (orden descendente)
     return item_b->peso - item_a->peso;
 }
 
-/**
- * Función de comparación para qsort - ordena ítems en orden ascendente por peso.
- *
- * @param a Puntero al primer elemento ItemIndexado a comparar
- * @param b Puntero al segundo elemento ItemIndexado a comparar
- * @return Entero negativo si a < b, positivo si a > b, 0 si iguales
- */
 int comparar_items_ascendente(const void * a, const void * b){
     ItemIndexado * item_a = (ItemIndexado *)a;
     ItemIndexado * item_b = (ItemIndexado *)b;
-
     return item_a->peso - item_b->peso;
 }
 
-/**
- * Función de comparación para qsort - ordena ítems por ratio peso/capacidad descendente.
- *
- * @param a Puntero al primer elemento ItemIndexado a comparar
- * @param b Puntero al segundo elemento ItemIndexado a comparar
- * @return Entero negativo si ratio_a > ratio_b, positivo si ratio_a < ratio_b, 0 si iguales
- */
 int comparar_items_ratio(const void * a, const void * b){
     ItemIndexado * item_a = (ItemIndexado *)a;
     ItemIndexado * item_b = (ItemIndexado *)b;
-
     if(item_b->ratio > item_a->ratio) return 1;
     if(item_b->ratio < item_a->ratio) return -1;
     return 0;
 }
 
-/**
- * Implementa el algoritmo Best Fit Decreasing (BFD) para el problema 1D-BPP.
- *
- * El algoritmo procede en dos fases:
- * 1. Ordena los ítems en orden descendente por peso
- * 2. Para cada ítem, lo coloca en el bin que minimice el espacio residual
- *    (mejor ajuste). Si no cabe en ningún bin existente, abre uno nuevo.
- *
- * Complejidad temporal: O(n log n) para ordenar + O(n²) para empacar
- * Garantía teórica: BFD(I) ≤ 11/9 OPT(I) + 6/9
- *
- * @param instancia Puntero a la estructura Instancia con los datos del problema
- *
- * La función imprime por stdout el número de bins utilizados y libera
- * toda la memoria asignada antes de retornar.
- */
+/* Implementa Best Fit Decreasing (BFD).
+ * Complejidad: O(n log n) ordenar + O(n²) empacar
+ * Ratio de aproximación: BFD(I) ≤ 11/9 OPT(I) + 6/9
+ * Ordena ítems descendente y coloca cada uno en el bin con menor espacio residual. */
 void best_fit_decreasing(Instancia * instancia){
-
-    // ========================================================================
-    // FASE 1: Preparación - Crear arreglo de ítems indexados y ordenar
-    // ========================================================================
-
-    // Reserva memoria para arreglo de ítems con sus índices originales
-    ItemIndexado * items_indexados = (ItemIndexado *)malloc(
-        sizeof(ItemIndexado) * instancia->numero_items
-    );
-
-    // Copia los ítems de la instancia manteniendo su índice original
+    ItemIndexado * items_indexados = (ItemIndexado *)malloc(sizeof(ItemIndexado) * instancia->numero_items);
     int * it_items = instancia->items;
     for(int i = 0; i < instancia->numero_items; ++i){
         items_indexados[i].id = i;
@@ -273,141 +154,67 @@ void best_fit_decreasing(Instancia * instancia){
         ++it_items;
     }
 
-    // Ordena los ítems en orden descendente por peso usando qsort
-    qsort(items_indexados,
-          instancia->numero_items,
-          sizeof(ItemIndexado),
-          comparar_items_descendente);
+    qsort(items_indexados, instancia->numero_items, sizeof(ItemIndexado), comparar_items_descendente);
 
-    // ========================================================================
-    // FASE 2: Inicialización de la solución
-    // ========================================================================
-
-    // Reserva memoria para la estructura de solución
-    Solucion * solucion = (Solucion *)malloc(sizeof(Solucion) * 1);
+    Solucion * solucion = (Solucion *)malloc(sizeof(Solucion));
     solucion->cabeza = NULL;
     solucion->cola = NULL;
     solucion->numero_contenedores = 0;
 
-    // ========================================================================
-    // FASE 3: Empacado con estrategia Best Fit
-    // ========================================================================
-
-    // Procesa cada ítem en orden descendente de peso
     for(int i = 0; i < instancia->numero_items; ++i){
-
         ItemIndexado item_actual = items_indexados[i];
-
-        // Reserva memoria para el nuevo ítem a empacar
-        Item * nuevo_item = (Item *)malloc(sizeof(Item) * 1);
+        Item * nuevo_item = (Item *)malloc(sizeof(Item));
         nuevo_item->id = item_actual.id;
         nuevo_item->peso = item_actual.peso;
         nuevo_item->sig = NULL;
 
-        // Variables para rastrear el mejor bin encontrado
         Contenedor * mejor_bin = NULL;
-        int menor_espacio_residual = instancia->capacidad + 1; // Inicializa con valor imposible
-
-        // ====================================================================
-        // Busca el mejor bin (menor espacio residual) donde quepa el ítem
-        // ====================================================================
+        int menor_espacio_residual = instancia->capacidad + 1;
 
         Contenedor * bin_actual = solucion->cabeza;
         for(int j = 0; j < solucion->numero_contenedores; ++j){
-
-            // Calcula el espacio residual si se coloca el ítem en este bin
-            int espacio_residual = instancia->capacidad -
-                                  (bin_actual->peso_acumulado + nuevo_item->peso);
-
-            // Verifica si el ítem cabe y si es el mejor ajuste hasta ahora
+            int espacio_residual = instancia->capacidad - (bin_actual->peso_acumulado + nuevo_item->peso);
             if(espacio_residual >= 0 && espacio_residual < menor_espacio_residual){
                 mejor_bin = bin_actual;
                 menor_espacio_residual = espacio_residual;
             }
-
             bin_actual = bin_actual->sig;
         }
 
-        // ====================================================================
-        // Empaca el ítem en el mejor bin encontrado o abre uno nuevo
-        // ====================================================================
-
         if(mejor_bin != NULL){
-            // Se encontró un bin adecuado - agrega el ítem al final del bin
             mejor_bin->cola->sig = nuevo_item;
             mejor_bin->cola = nuevo_item;
             mejor_bin->peso_acumulado += nuevo_item->peso;
             mejor_bin->numero_items++;
-
         } else {
-            // No cabe en ningún bin existente - crea uno nuevo
-
-            Contenedor * nuevo_bin = (Contenedor *)malloc(sizeof(Contenedor) * 1);
+            Contenedor * nuevo_bin = (Contenedor *)malloc(sizeof(Contenedor));
             nuevo_bin->cabeza = nuevo_item;
             nuevo_bin->cola = nuevo_item;
             nuevo_bin->numero_items = 1;
             nuevo_bin->peso_acumulado = nuevo_item->peso;
             nuevo_bin->sig = NULL;
 
-            // Agrega el nuevo bin a la solución
             if(solucion->cabeza == NULL){
-                // Primer bin de la solución
                 solucion->cabeza = nuevo_bin;
                 solucion->cola = nuevo_bin;
             } else {
-                // Agrega al final de la lista de bins
                 solucion->cola->sig = nuevo_bin;
                 solucion->cola = nuevo_bin;
             }
-
             solucion->numero_contenedores++;
         }
     }
 
-    // ========================================================================
-    // FASE 4: Salida y limpieza
-    // ========================================================================
-
-    // Imprime el número de bins utilizados para benchmarking
     printf("%d\n", solucion->numero_contenedores);
-
-    // Para debug detallado, descomentar la siguiente línea:
-    // mostrar_solucion(solucion);
-
-    // Libera la memoria de la solución
     liberar_solucion(solucion);
-
-    // Libera el arreglo auxiliar de ítems indexados
     free(items_indexados);
 }
 
-// ============================================================================
-// BÚSQUEDA LOCAL DETERMINÍSTICA
-// ============================================================================
-
-/**
- * Convierte el resultado de BFD a una estructura SolucionArray para búsqueda local.
- *
- * La función ejecuta BFD internamente y construye una representación basada en arrays
- * que permite acceso y modificación eficiente O(1) durante la búsqueda local.
- *
- * @param instancia Puntero a la estructura Instancia con los datos del problema
- * @return Puntero a SolucionArray con la solución BFD en formato de arrays
- *
- * La función reserva memoria que debe liberarse con liberar_solucion_array().
- */
+/* Convierte solución BFD a representación basada en arrays.
+ * Facilita búsqueda local con acceso O(1) en lugar de O(n) con listas enlazadas.
+ * Retorna SolucionArray con asignación bins[item_id] = bin_id. */
 SolucionArray * bfd_to_array(Instancia * instancia){
-
-    // ========================================================================
-    // FASE 1: Ejecutar BFD para obtener solución inicial
-    // ========================================================================
-
-    // Reserva memoria para arreglo de ítems con sus índices originales
-    ItemIndexado * items_indexados = (ItemIndexado *)malloc(
-        sizeof(ItemIndexado) * instancia->numero_items
-    );
-
-    // Copia los ítems de la instancia manteniendo su índice original
+    ItemIndexado * items_indexados = (ItemIndexado *)malloc(sizeof(ItemIndexado) * instancia->numero_items);
     int * it_items = instancia->items;
     for(int i = 0; i < instancia->numero_items; ++i){
         items_indexados[i].id = i;
@@ -415,40 +222,26 @@ SolucionArray * bfd_to_array(Instancia * instancia){
         ++it_items;
     }
 
-    // Ordena los ítems en orden descendente por peso
-    qsort(items_indexados,
-          instancia->numero_items,
-          sizeof(ItemIndexado),
-          comparar_items_descendente);
+    qsort(items_indexados, instancia->numero_items, sizeof(ItemIndexado), comparar_items_descendente);
 
-    // Reserva memoria temporal para tracking de bins durante BFD
-    int capacidad_maxima_bins = instancia->numero_items; // Peor caso: un ítem por bin
+    int capacidad_maxima_bins = instancia->numero_items;
     int * peso_temp_bins = (int *)calloc(capacidad_maxima_bins, sizeof(int));
     int * asignacion_temp = (int *)malloc(sizeof(int) * instancia->numero_items);
     int numero_bins_actual = 0;
 
-    // ========================================================================
-    // FASE 2: Ejecutar lógica BFD y guardar asignaciones
-    // ========================================================================
-
     for(int i = 0; i < instancia->numero_items; ++i){
         ItemIndexado item_actual = items_indexados[i];
-
-        // Busca el mejor bin (menor espacio residual) donde quepa el ítem
         int mejor_bin = -1;
         int menor_espacio_residual = instancia->capacidad + 1;
 
         for(int j = 0; j < numero_bins_actual; ++j){
-            int espacio_residual = instancia->capacidad -
-                                  (peso_temp_bins[j] + item_actual.peso);
-
+            int espacio_residual = instancia->capacidad - (peso_temp_bins[j] + item_actual.peso);
             if(espacio_residual >= 0 && espacio_residual < menor_espacio_residual){
                 mejor_bin = j;
                 menor_espacio_residual = espacio_residual;
             }
         }
 
-        // Asigna el ítem al mejor bin o abre uno nuevo
         if(mejor_bin != -1){
             asignacion_temp[item_actual.id] = mejor_bin;
             peso_temp_bins[mejor_bin] += item_actual.peso;
@@ -459,24 +252,15 @@ SolucionArray * bfd_to_array(Instancia * instancia){
         }
     }
 
-    // ========================================================================
-    // FASE 3: Crear estructura SolucionArray
-    // ========================================================================
-
     SolucionArray * solucion = (SolucionArray *)malloc(sizeof(SolucionArray));
-
-    // Reserva arrays para la solución
     solucion->asignacion_bins = (int *)malloc(sizeof(int) * instancia->numero_items);
     solucion->peso_bins = (int *)calloc(numero_bins_actual, sizeof(int));
     solucion->capacidad_residual = (int *)malloc(sizeof(int) * numero_bins_actual);
     solucion->pesos_items = (int *)malloc(sizeof(int) * instancia->numero_items);
-
-    // Copia datos
     solucion->numero_bins = numero_bins_actual;
     solucion->capacidad_bin = instancia->capacidad;
     solucion->numero_items = instancia->numero_items;
 
-    // Copia asignaciones y pesos de ítems
     it_items = instancia->items;
     for(int i = 0; i < instancia->numero_items; ++i){
         solucion->asignacion_bins[i] = asignacion_temp[i];
@@ -484,62 +268,41 @@ SolucionArray * bfd_to_array(Instancia * instancia){
         ++it_items;
     }
 
-    // Copia pesos de bins y calcula capacidades residuales
     for(int i = 0; i < numero_bins_actual; ++i){
         solucion->peso_bins[i] = peso_temp_bins[i];
         solucion->capacidad_residual[i] = instancia->capacidad - peso_temp_bins[i];
     }
 
-    // Libera memoria temporal
     free(items_indexados);
     free(peso_temp_bins);
     free(asignacion_temp);
-
     return solucion;
 }
 
-/**
- * Intenta intercambiar dos ítems entre sus bins respectivos.
- *
- * El intercambio solo se realiza si ambos ítems caben en los bins del otro
- * y el intercambio resulta en una mejora (menor número de bins o mejor balance).
- *
- * @param solucion Puntero a la estructura SolucionArray
- * @param item1 Índice del primer ítem
- * @param item2 Índice del segundo ítem
- * @return 1 si se realizó el intercambio, 0 si no
- *
- * La función modifica la solución in-place si el intercambio es beneficioso.
- */
+/* Operador SWAP: intenta intercambiar dos ítems entre bins diferentes.
+ * Criterio: acepta si reduce desbalance de pesos entre bins.
+ * Retorna 1 si intercambia, 0 si no. */
 int try_swap_items(SolucionArray * solucion, int item1, int item2){
-
     int bin1 = solucion->asignacion_bins[item1];
     int bin2 = solucion->asignacion_bins[item2];
 
-    // No tiene sentido intercambiar ítems del mismo bin
     if(bin1 == bin2) return 0;
 
     int peso1 = solucion->pesos_items[item1];
     int peso2 = solucion->pesos_items[item2];
 
-    // Calcula nuevo peso de cada bin después del intercambio
     int nuevo_peso_bin1 = solucion->peso_bins[bin1] - peso1 + peso2;
     int nuevo_peso_bin2 = solucion->peso_bins[bin2] - peso2 + peso1;
 
-    // Verifica que ambos respeten la capacidad
     if(nuevo_peso_bin1 > solucion->capacidad_bin ||
        nuevo_peso_bin2 > solucion->capacidad_bin){
         return 0;
     }
 
-    // Criterio de mejora: reducir desbalance entre bins
-    // Calcula desbalance antes y después
     int desbalance_antes = abs(solucion->peso_bins[bin1] - solucion->peso_bins[bin2]);
     int desbalance_despues = abs(nuevo_peso_bin1 - nuevo_peso_bin2);
 
-    // Solo intercambia si reduce el desbalance (mejor balance = más fácil compactar después)
     if(desbalance_despues < desbalance_antes){
-        // Realiza el intercambio
         solucion->asignacion_bins[item1] = bin2;
         solucion->asignacion_bins[item2] = bin1;
 
@@ -555,24 +318,13 @@ int try_swap_items(SolucionArray * solucion, int item1, int item2){
     return 0;
 }
 
-/**
- * Intenta reubicar un ítem a un bin diferente que resulte en mejor solución.
- *
- * La función busca el bin con mejor ajuste (menor espacio residual) para el ítem.
- * Solo reubica si encuentra un bin mejor que el actual.
- *
- * @param solucion Puntero a la estructura SolucionArray
- * @param item_id Índice del ítem a reubicar
- * @return 1 si se reubicó el ítem, 0 si no
- *
- * La función modifica la solución in-place si encuentra mejor ubicación.
- */
+/* Operador RELOCATE: intenta mover un ítem a un bin con mejor ajuste.
+ * Criterio Best Fit: busca bin con menor espacio residual después de insertar.
+ * Retorna 1 si reubica, 0 si no encuentra mejor opción. */
 int try_relocate_item(SolucionArray * solucion, int item_id){
-
     int bin_actual = solucion->asignacion_bins[item_id];
     int peso_item = solucion->pesos_items[item_id];
 
-    // Busca el mejor bin alternativo (mayor utilización sin exceder capacidad)
     int mejor_bin = -1;
     int menor_espacio_residual = solucion->capacidad_bin + 1;
 
@@ -610,27 +362,13 @@ int try_relocate_item(SolucionArray * solucion, int item_id){
     return 0;
 }
 
-/**
- * Intenta vaciar un bin completamente redistribuyendo sus ítems en otros bins.
- *
- * Esta función implementa el operador de "bin emptying", una técnica poderosa
- * para reducir el número total de bins. Intenta reubicar todos los ítems de
- * un bin target en otros bins existentes usando estrategia Best Fit.
- *
- * @param solucion Puntero a la estructura SolucionArray
- * @param bin_target Índice del bin que se intentará vaciar
- * @return 1 si se vació completamente el bin, 0 si no fue posible
- *
- * La función es determinística y no modifica la solución si no puede vaciar
- * completamente el bin (all-or-nothing).
- */
+/* Operador BIN EMPTYING: intenta redistribuir todos los ítems de un bin.
+ * Estrategia all-or-nothing: solo modifica si puede vaciar completamente.
+ * Usa Best Fit para reubicar cada ítem en bins restantes.
+ * Retorna 1 si vacía bin exitosamente, 0 si no es posible. */
 int try_empty_bin(SolucionArray * solucion, int bin_target){
-
-    // No intentar vaciar bins ya vacíos
     if(solucion->peso_bins[bin_target] == 0) return 0;
 
-    // Crear arrays temporales para guardar reubicaciones propuestas
-    // En caso de que no podamos vaciar completamente, no modificamos nada
     int * nuevas_asignaciones = (int *)malloc(sizeof(int) * solucion->numero_items);
     int items_a_reubicar = 0;
 
@@ -716,16 +454,6 @@ int try_empty_bin(SolucionArray * solucion, int bin_target){
     return 1; // Bin vaciado exitosamente
 }
 
-/**
- * Compacta la solución eliminando bins vacíos y reindexando.
- *
- * Después de relocate, algunos bins pueden quedar vacíos. Esta función
- * elimina esos bins y reajusta los índices de las asignaciones.
- *
- * @param solucion Puntero a la estructura SolucionArray
- *
- * La función modifica la solución in-place, reduciendo numero_bins si es posible.
- */
 void compactar_bins(SolucionArray * solucion){
 
     // Crear mapeo de bins viejos a bins nuevos
@@ -761,14 +489,6 @@ void compactar_bins(SolucionArray * solucion){
     free(mapeo);
 }
 
-/**
- * Calcula el número de bins utilizados en la solución actual.
- *
- * @param solucion Puntero a la estructura SolucionArray
- * @return Número de bins con al menos un ítem
- *
- * La función cuenta bins con peso mayor que cero.
- */
 int calcular_bins_usados(SolucionArray * solucion){
     int bins_usados = 0;
     for(int i = 0; i < solucion->numero_bins; ++i){
@@ -779,30 +499,18 @@ int calcular_bins_usados(SolucionArray * solucion){
     return bins_usados;
 }
 
-/**
- * Aplica búsqueda local determinística a la solución.
- *
- * La función itera aplicando operadores de mejora (swap y relocate) en orden
- * determinístico hasta que no se encuentren más mejoras. Usa estrategia
- * First Improvement: acepta la primera mejora encontrada.
- *
- * @param solucion Puntero a la estructura SolucionArray
- *
- * La función modifica la solución in-place mejorándola iterativamente.
- */
+/* Búsqueda local determinística con estrategia First Improvement.
+ * Aplica secuencialmente: RELOCATE → BIN EMPTYING → SWAP
+ * Acepta primera mejora encontrada y reinicia.
+ * Termina cuando ningún operador produce mejora o alcanza límite de iteraciones. */
 void local_search_deterministic(SolucionArray * solucion){
-
     int mejora_encontrada = 1;
     int iteraciones = 0;
-    int max_iteraciones = 100; // Límite de seguridad
+    int max_iteraciones = 100;
 
     while(mejora_encontrada && iteraciones < max_iteraciones){
         mejora_encontrada = 0;
         iteraciones++;
-
-        // ====================================================================
-        // Fase 1: Intentar relocate para cada ítem
-        // ====================================================================
         for(int item = 0; item < solucion->numero_items; ++item){
             if(try_relocate_item(solucion, item)){
                 mejora_encontrada = 1;
@@ -859,43 +567,21 @@ void local_search_deterministic(SolucionArray * solucion){
         }
     }
 
-    // Compactación final para asegurar que no hay bins vacíos
     compactar_bins(solucion);
 }
 
-/**
- * Ejecuta BFD seguido de búsqueda local determinística.
- *
- * Esta es la función principal que combina el constructivo BFD con la
- * fase de explotación mediante búsqueda local. Imprime el resultado final.
- *
- * @param instancia Puntero a la estructura Instancia con los datos del problema
- *
- * La función imprime por stdout el número de bins de la solución mejorada.
- */
 void bfd_with_local_search(Instancia * instancia){
 
-    // Genera solución inicial con BFD en formato array
     SolucionArray * solucion = bfd_to_array(instancia);
 
-    // Aplica búsqueda local determinística
     local_search_deterministic(solucion);
 
-    // Calcula bins finales y imprime resultado
     int bins_finales = calcular_bins_usados(solucion);
     printf("%d\n", bins_finales);
 
-    // Libera memoria
     liberar_solucion_array(solucion);
 }
 
-/**
- * Libera toda la memoria asignada para una SolucionArray.
- *
- * @param solucion Puntero a la estructura SolucionArray a liberar
- *
- * La función libera todos los arrays internos y la estructura misma.
- */
 void liberar_solucion_array(SolucionArray * solucion){
     if(solucion == NULL) return;
 
@@ -906,22 +592,7 @@ void liberar_solucion_array(SolucionArray * solucion){
     free(solucion);
 }
 
-// ============================================================================
-// MULTI-START DETERMINÍSTICO (EXPLORACIÓN)
-// ============================================================================
 
-/**
- * Implementa Best Fit con ordenamiento configurable.
- *
- * Permite explorar diferentes regiones del espacio de soluciones usando
- * distintas estrategias de ordenamiento de ítems antes del empaque.
- *
- * @param instancia Puntero a la estructura Instancia
- * @param tipo Tipo de ordenamiento a aplicar (DESCENDENTE, ASCENDENTE, POR_RATIO, ORIGINAL)
- * @return Puntero a SolucionArray con la solución generada
- *
- * La función aplica Best Fit después de ordenar los ítems según el criterio especificado.
- */
 SolucionArray * best_fit_with_ordering(Instancia * instancia, TipoOrdenamiento tipo){
 
     // Reserva memoria para arreglo de ítems indexados
@@ -1022,19 +693,8 @@ SolucionArray * best_fit_with_ordering(Instancia * instancia, TipoOrdenamiento t
     return solucion;
 }
 
-/**
- * Implementa First Fit con ordenamiento configurable.
- *
- * Variante de empaque que coloca cada ítem en el primer bin donde quepa
- * (en lugar del mejor bin). Genera soluciones diferentes a Best Fit.
- *
- * @param instancia Puntero a la estructura Instancia
- * @param tipo Tipo de ordenamiento a aplicar
- * @return Puntero a SolucionArray con la solución generada
- */
 SolucionArray * first_fit_with_ordering(Instancia * instancia, TipoOrdenamiento tipo){
 
-    // Preparación similar a Best Fit
     ItemIndexado * items_indexados = (ItemIndexado *)malloc(
         sizeof(ItemIndexado) * instancia->numero_items
     );
@@ -1047,7 +707,6 @@ SolucionArray * first_fit_with_ordering(Instancia * instancia, TipoOrdenamiento 
         ++it_items;
     }
 
-    // Ordenamiento según tipo
     switch(tipo){
         case DESCENDENTE:
             qsort(items_indexados, instancia->numero_items,
@@ -1125,12 +784,6 @@ SolucionArray * first_fit_with_ordering(Instancia * instancia, TipoOrdenamiento 
     return solucion;
 }
 
-/**
- * Copia una solución existente a una nueva estructura SolucionArray.
- *
- * @param original Puntero a la solución a copiar
- * @return Puntero a nueva SolucionArray con datos copiados
- */
 SolucionArray * copiar_solucion(SolucionArray * original){
     if(original == NULL) return NULL;
 
@@ -1160,26 +813,12 @@ SolucionArray * copiar_solucion(SolucionArray * original){
     return copia;
 }
 
-/**
- * Ejecuta multi-start determinístico con diferentes constructivos.
- *
- * Implementa ciclo completo de CONSTRUCTIVO → EXPLOTACIÓN → EXPLORACIÓN:
- * - Constructivo: Múltiples variantes (BF/FF con diferentes ordenamientos)
- * - Explotación: Búsqueda local determinística en cada variante
- * - Exploración: Probar diferentes puntos de inicio (diferentes ordenamientos)
- *
- * @param instancia Puntero a la estructura Instancia
- *
- * La función explora 7 variantes diferentes, aplica búsqueda local a cada una,
- * y retorna la mejor solución encontrada.
- */
 void multi_start_deterministic(Instancia * instancia){
 
     SolucionArray * mejor_solucion = NULL;
     int mejor_bins = instancia->numero_items + 1; // Peor caso imposible
 
     // ========================================================================
-    // EXPLORACIÓN: Probar diferentes constructivos (7 variantes)
     // ========================================================================
 
     // Variante 1: Best Fit Decreasing (clásico)
@@ -1270,47 +909,18 @@ void multi_start_deterministic(Instancia * instancia){
     // EXPLOTACIÓN FINAL: Búsqueda local intensiva a la mejor solución
     // ========================================================================
 
-    // Aplica búsqueda local adicional a la mejor solución encontrada
     local_search_deterministic(mejor_solucion);
     int bins_finales = calcular_bins_usados(mejor_solucion);
 
-    // Imprime resultado
     printf("%d\n", bins_finales);
 
-    // Libera memoria
     liberar_solucion_array(mejor_solucion);
 }
 
-// ============================================================================
-// MULTI-START PARALELO CON OPENMP (FASE 2)
-// ============================================================================
 
-/**
- * Ejecuta multi-start determinístico con paralelización OpenMP.
- *
- * Esta función implementa PARALELIZACIÓN del ciclo completo:
- * CONSTRUCTIVO → EXPLOTACIÓN → EXPLORACIÓN en paralelo.
- *
- * Las 7 variantes se ejecutan simultáneamente en threads separados:
- * - Best Fit Decreasing + Local Search
- * - Best Fit Ascending + Local Search
- * - Best Fit Ratio + Local Search
- * - Best Fit Original + Local Search
- * - First Fit Decreasing + Local Search
- * - First Fit Ascending + Local Search
- * - First Fit Ratio + Local Search
- *
- * Cada thread genera su solución independientemente, luego el thread
- * principal selecciona la mejor.
- *
- * @param instancia Puntero a la estructura Instancia con los datos del problema
- *
- * Speedup esperado: ~5-6x en sistemas con 7+ cores disponibles
- */
 void multi_start_parallel(Instancia * instancia){
 
     // ========================================================================
-    // Preparación: Arrays para almacenar resultados de cada variante
     // ========================================================================
 
     const int NUM_VARIANTES = 7;
@@ -1364,7 +974,6 @@ void multi_start_parallel(Instancia * instancia){
             soluciones[thread_id] = sol_local;
         }
     }
-    // Barrera implícita: todos los threads terminan aquí
 
     // ========================================================================
     // FASE SECUENCIAL: Seleccionar mejor solución
@@ -1389,7 +998,6 @@ void multi_start_parallel(Instancia * instancia){
     local_search_deterministic(soluciones[mejor_idx]);
     int bins_finales = calcular_bins_usados(soluciones[mejor_idx]);
 
-    // Imprime resultado
     printf("%d\n", bins_finales);
 
     // ========================================================================
@@ -1403,24 +1011,13 @@ void multi_start_parallel(Instancia * instancia){
     }
 }
 
-// ============================================================================
-// POOL DE MEMORIA (FASE 4) - Reducir malloc/free
-// ============================================================================
 
-/**
- * Crea un pool de memoria pre-alocada para reducir overhead de malloc/free.
- *
- * @param max_items Número máximo de ítems soportado
- * @param max_bins Número máximo de bins soportado
- * @return Puntero al pool creado
- */
 MemoryPool * crear_memory_pool(int max_items, int max_bins){
     MemoryPool * pool = (MemoryPool *)malloc(sizeof(MemoryPool));
 
     pool->capacidad_maxima_items = max_items;
     pool->capacidad_maxima_bins = max_bins;
 
-    // Pre-alocar buffers grandes
     pool->buffer_asignaciones = (int *)malloc(sizeof(int) * max_items);
     pool->buffer_pesos = (int *)malloc(sizeof(int) * max_bins);
     pool->buffer_capacidades = (int *)malloc(sizeof(int) * max_bins);
@@ -1429,9 +1026,6 @@ MemoryPool * crear_memory_pool(int max_items, int max_bins){
     return pool;
 }
 
-/**
- * Libera memoria del pool.
- */
 void liberar_memory_pool(MemoryPool * pool){
     if(pool == NULL) return;
 
@@ -1442,10 +1036,6 @@ void liberar_memory_pool(MemoryPool * pool){
     free(pool);
 }
 
-/**
- * Versión optimizada de best_fit_with_ordering que usa pool de memoria.
- * Reduce drásticamente las llamadas a malloc/free.
- */
 SolucionArray * best_fit_with_ordering_pooled(Instancia * instancia, TipoOrdenamiento tipo, MemoryPool * pool){
 
     // Usar buffer del pool en lugar de malloc
@@ -1460,7 +1050,6 @@ SolucionArray * best_fit_with_ordering_pooled(Instancia * instancia, TipoOrdenam
         ++it_items;
     }
 
-    // Ordenamiento según tipo
     switch(tipo){
         case DESCENDENTE:
             qsort(items_indexados, instancia->numero_items,
@@ -1548,10 +1137,6 @@ SolucionArray * best_fit_with_ordering_pooled(Instancia * instancia, TipoOrdenam
     return solucion;
 }
 
-/**
- * Versión con pool de memoria de multi_start_parallel.
- * Cada thread tiene su propio pool para evitar contención.
- */
 void multi_start_parallel_con_pool(Instancia * instancia){
 
     const int NUM_VARIANTES = 7;
@@ -1613,7 +1198,6 @@ void multi_start_parallel_con_pool(Instancia * instancia){
         liberar_memory_pool(pool_local);
     }
 
-    // Seleccionar mejor
     int mejor_idx = 0;
     int mejor_bins = bins_usados[0];
 
@@ -1624,10 +1208,8 @@ void multi_start_parallel_con_pool(Instancia * instancia){
         }
     }
 
-    // Resultado (ya no aplicar búsqueda local redundante)
     printf("%d\n", mejor_bins);
 
-    // Limpieza
     for(int i = 0; i < NUM_VARIANTES; ++i){
         if(soluciones[i] != NULL){
             liberar_solucion_array(soluciones[i]);
@@ -1635,27 +1217,7 @@ void multi_start_parallel_con_pool(Instancia * instancia){
     }
 }
 
-// ============================================================================
-// LOWER BOUND Y OPTIMIZACIONES (FASE 3)
-// ============================================================================
 
-/**
- * Calcula el lower bound (cota inferior) para el número mínimo de bins.
- *
- * Esta función calcula una cota inferior matemática del número óptimo de bins
- * usando múltiples criterios. Si una solución alcanza este lower bound,
- * se garantiza que es óptima y se puede terminar la búsqueda anticipadamente.
- *
- * Criterios implementados:
- * - L0: Continuous lower bound (suma de pesos / capacidad, redondeado arriba)
- * - L1: Large items bound (ítems > capacidad/2 no pueden compartir bin)
- * - L2: Waste lower bound (considera desperdicio mínimo posible)
- *
- * @param instancia Puntero a la estructura Instancia
- * @return Lower bound calculado (número mínimo teórico de bins)
- *
- * La función es O(n) y 100% determinística.
- */
 int calcular_lower_bound(Instancia * instancia){
 
     // ========================================================================
@@ -1718,7 +1280,6 @@ int calcular_lower_bound(Instancia * instancia){
     int L2_estimacion = grandes + (medianos + 1) / 2 + (pequenos + 2) / 3;
 
     // ========================================================================
-    // Retornar el máximo de todos los bounds
     // ========================================================================
 
     int lower_bound = L0;
@@ -1728,28 +1289,17 @@ int calcular_lower_bound(Instancia * instancia){
     return lower_bound;
 }
 
-/**
- * Versión mejorada de multi_start_parallel con early termination.
- *
- * Esta versión calcula el lower bound al inicio y termina anticipadamente
- * si alguna variante alcanza la solución óptima probada.
- *
- * @param instancia Puntero a la estructura Instancia
- */
 void multi_start_parallel_optimized(Instancia * instancia){
 
     // ========================================================================
-    // FASE 0: Calcular Lower Bound
     // ========================================================================
 
     int lower_bound = calcular_lower_bound(instancia);
 
-    // Variable compartida para terminar anticipadamente (volatile para OpenMP)
     volatile int mejor_encontrado = instancia->numero_items + 1;
     volatile int optimo_alcanzado = 0;
 
     // ========================================================================
-    // Preparación: Arrays para almacenar resultados de cada variante
     // ========================================================================
 
     const int NUM_VARIANTES = 7;
@@ -1821,7 +1371,6 @@ void multi_start_parallel_optimized(Instancia * instancia){
             }
         }
     }
-    // Barrera implícita
 
     // ========================================================================
     // FASE SECUENCIAL: Seleccionar mejor solución
@@ -1846,7 +1395,6 @@ void multi_start_parallel_optimized(Instancia * instancia){
         mejor_bins = calcular_bins_usados(soluciones[mejor_idx]);
     }
 
-    // Imprime resultado
     printf("%d\n", mejor_bins);
 
     // ========================================================================
@@ -1860,20 +1408,7 @@ void multi_start_parallel_optimized(Instancia * instancia){
     }
 }
 
-// ============================================================================
-// OPTIMIZACIÓN FINAL: Función genérica unificada
-// ============================================================================
 
-/**
- * Función genérica de bin packing con pool que unifica Best Fit y First Fit.
- * Elimina duplicación de código entre ambas variantes.
- *
- * @param instancia Puntero a la estructura Instancia
- * @param orden Tipo de ordenamiento a aplicar
- * @param criterio Criterio de selección de bin (BEST_FIT o FIRST_FIT)
- * @param pool Pool de memoria pre-alocado
- * @return Solución generada
- */
 SolucionArray * bin_packing_pooled(Instancia * instancia, TipoOrdenamiento orden, CriterioSeleccion criterio, MemoryPool * pool){
 
     // Usar buffer del pool
@@ -1888,7 +1423,6 @@ SolucionArray * bin_packing_pooled(Instancia * instancia, TipoOrdenamiento orden
         ++it_items;
     }
 
-    // Ordenamiento
     switch(orden){
         case DESCENDENTE:
             qsort(items_indexados, instancia->numero_items,
@@ -1917,7 +1451,6 @@ SolucionArray * bin_packing_pooled(Instancia * instancia, TipoOrdenamiento orden
 
     int numero_bins_actual = 0;
 
-    // EMPAQUE - Criterio seleccionado
     for(int i = 0; i < instancia->numero_items; ++i){
         ItemIndexado item_actual = items_indexados[i];
         int bin_seleccionado = -1;
@@ -2063,6 +1596,10 @@ void multi_start_parallel_optimizado_final(Instancia * instancia){
     }
 }
 
+/* Solver adaptativo - selecciona estrategia según tamaño de instancia.
+ * < 400 items: BFD + búsqueda local (evita overhead de paralelización)
+ * >= 400 items: Multi-start paralelo con 7 variantes OpenMP
+ * Imprime número de bins en stdout. */
 void solver_adaptativo(Instancia * instancia){
     const int UMBRAL_PARALELO = 400;
 
@@ -2073,6 +1610,8 @@ void solver_adaptativo(Instancia * instancia){
     }
 }
 
+/* Variante que retorna estructura SolucionArray completa.
+ * Usado por main.py para generar archivo de solución. */
 SolucionArray * solver_adaptativo_array(Instancia * instancia){
     const int UMBRAL_PARALELO = 400;
 
