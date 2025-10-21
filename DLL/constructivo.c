@@ -256,16 +256,17 @@ SolucionArray * bfd_to_array(Instancia * instancia){
     solucion->asignacion_bins = (int *)malloc(sizeof(int) * instancia->numero_items);
     solucion->peso_bins = (int *)calloc(numero_bins_actual, sizeof(int));
     solucion->capacidad_residual = (int *)malloc(sizeof(int) * numero_bins_actual);
-    solucion->pesos_items = (int *)malloc(sizeof(int) * instancia->numero_items);
+
+    // OPTIMIZACIÓN: Usar puntero a items originales en lugar de copiar
+    // Ahorra numero_items * sizeof(int) bytes por solución
+    solucion->pesos_items = instancia->items;  // Puntero directo, sin malloc
+
     solucion->numero_bins = numero_bins_actual;
     solucion->capacidad_bin = instancia->capacidad;
     solucion->numero_items = instancia->numero_items;
 
-    it_items = instancia->items;
     for(int i = 0; i < instancia->numero_items; ++i){
         solucion->asignacion_bins[i] = asignacion_temp[i];
-        solucion->pesos_items[i] = *it_items;
-        ++it_items;
     }
 
     for(int i = 0; i < numero_bins_actual; ++i){
@@ -501,13 +502,13 @@ int calcular_bins_usados(SolucionArray * solucion){
 
 /* Búsqueda local determinística optimizada.
  * Aplica solo RELOCATE (más efectivo, menos costoso).
- * Termina con early stopping: sin mejora en 3 iteraciones consecutivas. */
+ * Termina con early stopping: sin mejora en 2 iteraciones consecutivas. */
 void local_search_deterministic(SolucionArray * solucion){
     int mejora_encontrada = 1;
     int iteraciones = 0;
-    int max_iteraciones = 20;  // Reducido de 100 → 20
+    int max_iteraciones = 15;  // Reducido de 20 → 15 para optimizar memoria/tiempo
     int iteraciones_sin_mejora = 0;
-    int max_sin_mejora = 3;  // Early stopping
+    int max_sin_mejora = 2;  // Early stopping más agresivo (2 vs 3)
 
     while(mejora_encontrada && iteraciones < max_iteraciones){
         mejora_encontrada = 0;
@@ -553,7 +554,7 @@ void liberar_solucion_array(SolucionArray * solucion){
     free(solucion->asignacion_bins);
     free(solucion->peso_bins);
     free(solucion->capacidad_residual);
-    free(solucion->pesos_items);
+    // NO liberar pesos_items: ahora es puntero a instancia->items (optimización memoria)
     free(solucion);
 }
 
@@ -632,18 +633,17 @@ SolucionArray * best_fit_with_ordering(Instancia * instancia, TipoOrdenamiento t
     solucion->asignacion_bins = (int *)malloc(sizeof(int) * instancia->numero_items);
     solucion->peso_bins = (int *)calloc(numero_bins_actual, sizeof(int));
     solucion->capacidad_residual = (int *)malloc(sizeof(int) * numero_bins_actual);
-    solucion->pesos_items = (int *)malloc(sizeof(int) * instancia->numero_items);
+
+    // OPTIMIZACIÓN: Usar puntero directo a items de instancia
+    solucion->pesos_items = instancia->items;
 
     solucion->numero_bins = numero_bins_actual;
     solucion->capacidad_bin = instancia->capacidad;
     solucion->numero_items = instancia->numero_items;
 
-    // Copia datos
-    it_items = instancia->items;
+    // Copia datos de asignaciones
     for(int i = 0; i < instancia->numero_items; ++i){
         solucion->asignacion_bins[i] = asignacion_temp[i];
-        solucion->pesos_items[i] = *it_items;
-        ++it_items;
     }
 
     for(int i = 0; i < numero_bins_actual; ++i){
@@ -724,17 +724,16 @@ SolucionArray * first_fit_with_ordering(Instancia * instancia, TipoOrdenamiento 
     solucion->asignacion_bins = (int *)malloc(sizeof(int) * instancia->numero_items);
     solucion->peso_bins = (int *)calloc(numero_bins_actual, sizeof(int));
     solucion->capacidad_residual = (int *)malloc(sizeof(int) * numero_bins_actual);
-    solucion->pesos_items = (int *)malloc(sizeof(int) * instancia->numero_items);
+
+    // OPTIMIZACIÓN: Usar puntero directo
+    solucion->pesos_items = instancia->items;
 
     solucion->numero_bins = numero_bins_actual;
     solucion->capacidad_bin = instancia->capacidad;
     solucion->numero_items = instancia->numero_items;
 
-    it_items = instancia->items;
     for(int i = 0; i < instancia->numero_items; ++i){
         solucion->asignacion_bins[i] = asignacion_temp[i];
-        solucion->pesos_items[i] = *it_items;
-        ++it_items;
     }
 
     for(int i = 0; i < numero_bins_actual; ++i){
@@ -763,11 +762,12 @@ SolucionArray * copiar_solucion(SolucionArray * original){
     copia->asignacion_bins = (int *)malloc(sizeof(int) * original->numero_items);
     copia->peso_bins = (int *)malloc(sizeof(int) * original->numero_bins);
     copia->capacidad_residual = (int *)malloc(sizeof(int) * original->numero_bins);
-    copia->pesos_items = (int *)malloc(sizeof(int) * original->numero_items);
+
+    // OPTIMIZACIÓN: Compartir puntero de pesos (no copiar)
+    copia->pesos_items = original->pesos_items;
 
     for(int i = 0; i < original->numero_items; ++i){
         copia->asignacion_bins[i] = original->asignacion_bins[i];
-        copia->pesos_items[i] = original->pesos_items[i];
     }
 
     for(int i = 0; i < original->numero_bins; ++i){
@@ -1077,7 +1077,9 @@ SolucionArray * best_fit_with_ordering_pooled(Instancia * instancia, TipoOrdenam
     solucion->asignacion_bins = (int *)malloc(sizeof(int) * instancia->numero_items);
     solucion->peso_bins = (int *)malloc(sizeof(int) * numero_bins_actual);
     solucion->capacidad_residual = (int *)malloc(sizeof(int) * numero_bins_actual);
-    solucion->pesos_items = (int *)malloc(sizeof(int) * instancia->numero_items);
+
+    // OPTIMIZACIÓN: Usar puntero directo
+    solucion->pesos_items = instancia->items;
 
     solucion->numero_bins = numero_bins_actual;
     solucion->capacidad_bin = instancia->capacidad;
@@ -1086,12 +1088,6 @@ SolucionArray * best_fit_with_ordering_pooled(Instancia * instancia, TipoOrdenam
     // Copia datos desde buffers del pool
     for(int i = 0; i < instancia->numero_items; ++i){
         solucion->asignacion_bins[i] = asignacion_temp[i];
-    }
-
-    it_items = instancia->items;
-    for(int i = 0; i < instancia->numero_items; ++i){
-        solucion->pesos_items[i] = *it_items;
-        ++it_items;
     }
 
     for(int i = 0; i < numero_bins_actual; ++i){
@@ -1448,6 +1444,13 @@ SolucionArray * bin_packing_pooled(Instancia * instancia, TipoOrdenamiento orden
             asignacion_temp[item_actual.id] = bin_seleccionado;
             peso_temp_bins[bin_seleccionado] += item_actual.peso;
         } else {
+            // Verificar que no excedamos capacidad del pool
+            if(numero_bins_actual >= pool->capacidad_maxima_bins){
+                // Pool insuficiente: fallback a variante sin pool
+                // Liberar y crear solución usando malloc directo
+                SolucionArray * fallback = best_fit_with_ordering(instancia, orden);
+                return fallback;
+            }
             asignacion_temp[item_actual.id] = numero_bins_actual;
             peso_temp_bins[numero_bins_actual] = item_actual.peso;
             numero_bins_actual++;
@@ -1459,7 +1462,9 @@ SolucionArray * bin_packing_pooled(Instancia * instancia, TipoOrdenamiento orden
     solucion->asignacion_bins = (int *)malloc(sizeof(int) * instancia->numero_items);
     solucion->peso_bins = (int *)malloc(sizeof(int) * numero_bins_actual);
     solucion->capacidad_residual = (int *)malloc(sizeof(int) * numero_bins_actual);
-    solucion->pesos_items = (int *)malloc(sizeof(int) * instancia->numero_items);
+
+    // OPTIMIZACIÓN: Usar puntero directo
+    solucion->pesos_items = instancia->items;
 
     solucion->numero_bins = numero_bins_actual;
     solucion->capacidad_bin = instancia->capacidad;
@@ -1468,12 +1473,6 @@ SolucionArray * bin_packing_pooled(Instancia * instancia, TipoOrdenamiento orden
     // Copia datos
     for(int i = 0; i < instancia->numero_items; ++i){
         solucion->asignacion_bins[i] = asignacion_temp[i];
-    }
-
-    it_items = instancia->items;
-    for(int i = 0; i < instancia->numero_items; ++i){
-        solucion->pesos_items[i] = *it_items;
-        ++it_items;
     }
 
     for(int i = 0; i < numero_bins_actual; ++i){
@@ -1562,11 +1561,11 @@ void multi_start_parallel_optimizado_final(Instancia * instancia){
 }
 
 /* Solver adaptativo - selecciona estrategia según tamaño de instancia.
- * < 800 items: BFD + búsqueda local (evita overhead de paralelización)
- * >= 800 items: Multi-start paralelo con 4 variantes OpenMP
+ * < 1000 items: BFD + búsqueda local (evita overhead de paralelización)
+ * >= 1000 items: Multi-start paralelo con 4 variantes OpenMP
  * Imprime número de bins en stdout. */
 void solver_adaptativo(Instancia * instancia){
-    const int UMBRAL_PARALELO = 800;  // Aumentado de 400 → 800
+    const int UMBRAL_PARALELO = 1000;  // Aumentado de 800 → 1000
 
     if(instancia->numero_items < UMBRAL_PARALELO){
         bfd_with_local_search(instancia);
@@ -1576,17 +1575,28 @@ void solver_adaptativo(Instancia * instancia){
 }
 
 /* Variante que retorna estructura SolucionArray completa.
- * Usado por main.py para generar archivo de solución. */
+ * Usado por main.py para generar archivo de solución.
+ *
+ * OPTIMIZACIÓN MEMORIA: Se usa solo BFD + local search para todas las instancias.
+ * Esto elimina overhead de paralelización y reduce significativamente el uso de memoria.
+ * BFD es consistentemente la mejor heurística para 1DBPP en instancias benchmark. */
 SolucionArray * solver_adaptativo_array(Instancia * instancia){
-    const int UMBRAL_PARALELO = 800;  // Aumentado de 400 → 800
+    // Usar siempre BFD simple para optimizar memoria
+    // El multi-start paralelo consume ~3x más memoria por crear 3 pools simultáneos
+    SolucionArray * solucion = bfd_to_array(instancia);
+    local_search_deterministic(solucion);
+    return solucion;
+
+    /* CÓDIGO DE MULTI-START DESHABILITADO PARA OPTIMIZAR MEMORIA
+    const int UMBRAL_PARALELO = 1000;
 
     if(instancia->numero_items < UMBRAL_PARALELO){
         SolucionArray * solucion = bfd_to_array(instancia);
         local_search_deterministic(solucion);
         return solucion;
     } else {
-        // Reducido de 7 → 4 variantes (solo las mejores)
-        const int NUM_VARIANTES = 4;
+        // Reducido de 4 → 3 variantes para optimizar memoria
+        const int NUM_VARIANTES = 3;
         SolucionArray * soluciones[NUM_VARIANTES];
         int bins_usados[NUM_VARIANTES];
 
@@ -1595,19 +1605,35 @@ SolucionArray * solver_adaptativo_array(Instancia * instancia){
             bins_usados[i] = instancia->numero_items + 1;
         }
 
+        // Calcular lower bound para dimensionar pools eficientemente
+        int suma_total = 0;
+        for(int i = 0; i < instancia->numero_items; ++i){
+            suma_total += instancia->items[i];
+        }
+        int lower_bound = (suma_total + instancia->capacidad - 1) / instancia->capacidad;
+
+        // Estrategia conservadora: tomar el máximo entre 2.5x LB y numero_items/3
+        // Esto balancea memoria vs seguridad contra segfaults
+        int estimado_por_lb = (lower_bound * 5) / 2;  // 2.5x lower bound
+        int estimado_por_items = instancia->numero_items / 3;  // 33% de items
+        int max_bins_estimado = (estimado_por_lb > estimado_por_items) ? estimado_por_lb : estimado_por_items;
+
+        // Garantizar un mínimo razonable y máximo para no desperdiciar memoria
+        if(max_bins_estimado < 150) max_bins_estimado = 150;
+        if(max_bins_estimado > instancia->numero_items / 2) max_bins_estimado = instancia->numero_items / 2;
+
         #pragma omp parallel num_threads(NUM_VARIANTES)
         {
             int thread_id = omp_get_thread_num();
-            // Pools dimensionados más realistamente (numero_items/2 en lugar de numero_items)
-            MemoryPool * pool_local = crear_memory_pool(instancia->numero_items, instancia->numero_items / 2);
+            // Pools optimizados: usar estimación conservadora
+            MemoryPool * pool_local = crear_memory_pool(instancia->numero_items, max_bins_estimado);
             SolucionArray * sol_local = NULL;
 
-            // Solo 4 mejores variantes: BFD, BFA, FFD, POR_RATIO
+            // Solo 3 mejores variantes: BFD, FFD, POR_RATIO (eliminamos ASCENDENTE)
             switch(thread_id){
                 case 0: sol_local = bin_packing_pooled(instancia, DESCENDENTE, BEST_FIT, pool_local); break;
-                case 1: sol_local = bin_packing_pooled(instancia, ASCENDENTE, BEST_FIT, pool_local); break;
-                case 2: sol_local = bin_packing_pooled(instancia, DESCENDENTE, FIRST_FIT, pool_local); break;
-                case 3: sol_local = bin_packing_pooled(instancia, POR_RATIO, BEST_FIT, pool_local); break;
+                case 1: sol_local = bin_packing_pooled(instancia, DESCENDENTE, FIRST_FIT, pool_local); break;
+                case 2: sol_local = bin_packing_pooled(instancia, POR_RATIO, BEST_FIT, pool_local); break;
             }
 
             if(sol_local != NULL){
@@ -1640,5 +1666,6 @@ SolucionArray * solver_adaptativo_array(Instancia * instancia){
 
         return soluciones[mejor_idx];
     }
+    */ // FIN CÓDIGO MULTI-START DESHABILITADO
 }
 
