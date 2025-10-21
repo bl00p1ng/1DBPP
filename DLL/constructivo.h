@@ -46,12 +46,13 @@ typedef enum CriterioSeleccion{
     FIRST_FIT       /* Primera opción factible */
 } CriterioSeleccion;
 
-/* Estructura auxiliar para mantener índice original durante ordenamiento */
+/* Estructura auxiliar para mantener índice original durante ordenamiento.
+ * Optimizada para reducir padding: ordenar campos por tamaño descendente. */
 typedef struct ItemIndexado{
-    int id;
-    int peso;
-    double ratio;
-} ItemIndexado;
+    double ratio;    // 8 bytes (primero para alineamiento)
+    int id;          // 4 bytes
+    int peso;        // 4 bytes
+} ItemIndexado;      // Total: 16 bytes sin padding
 
 /* Representación basada en arrays para búsqueda local eficiente.
  * Permite acceso O(1) a asignaciones y pesos en lugar de O(n) con listas. */

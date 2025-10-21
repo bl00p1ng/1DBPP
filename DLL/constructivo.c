@@ -1,12 +1,14 @@
-/*
- * Solver 1D-BPP con múltiples estrategias heurísticas y búsqueda local.
- * Implementa constructivos (BFD, FFD), explotación (búsqueda local) y
- * exploración (multi-start paralelo con OpenMP).
- */
-
 #include<stdlib.h>
 #include<stdio.h>
+
+// Incluir OpenMP solo si está habilitado
+#ifdef _OPENMP
 #include<omp.h>
+#else
+// Stubs para compilar sin OpenMP
+static inline int omp_get_thread_num(void) { return 0; }
+#endif
+
 #include"constructivo.h"
 
 void mostrar_instancia(Instancia * instancia){
@@ -500,15 +502,15 @@ int calcular_bins_usados(SolucionArray * solucion){
     return bins_usados;
 }
 
-/* Búsqueda local determinística optimizada.
+/* Búsqueda local determinística ultra-optimizada para memoria.
  * Aplica solo RELOCATE (más efectivo, menos costoso).
- * Termina con early stopping: sin mejora en 2 iteraciones consecutivas. */
+ * Termina con early stopping muy agresivo. */
 void local_search_deterministic(SolucionArray * solucion){
     int mejora_encontrada = 1;
     int iteraciones = 0;
-    int max_iteraciones = 15;  // Reducido de 20 → 15 para optimizar memoria/tiempo
+    int max_iteraciones = 8;   // Reducido de 15 → 8 para minimizar memoria
     int iteraciones_sin_mejora = 0;
-    int max_sin_mejora = 2;  // Early stopping más agresivo (2 vs 3)
+    int max_sin_mejora = 1;    // Early stopping ultra-agresivo
 
     while(mejora_encontrada && iteraciones < max_iteraciones){
         mejora_encontrada = 0;
@@ -1561,7 +1563,7 @@ void multi_start_parallel_optimizado_final(Instancia * instancia){
 }
 
 /* Solver adaptativo - selecciona estrategia según tamaño de instancia.
- * < 1000 items: BFD + búsqueda local (evita overhead de paralelización)
+ * < 1000 items: BFD + búsqueda local
  * >= 1000 items: Multi-start paralelo con 4 variantes OpenMP
  * Imprime número de bins en stdout. */
 void solver_adaptativo(Instancia * instancia){
@@ -1576,13 +1578,8 @@ void solver_adaptativo(Instancia * instancia){
 
 /* Variante que retorna estructura SolucionArray completa.
  * Usado por main.py para generar archivo de solución.
- *
- * OPTIMIZACIÓN MEMORIA: Se usa solo BFD + local search para todas las instancias.
- * Esto elimina overhead de paralelización y reduce significativamente el uso de memoria.
- * BFD es consistentemente la mejor heurística para 1DBPP en instancias benchmark. */
+ */
 SolucionArray * solver_adaptativo_array(Instancia * instancia){
-    // Usar siempre BFD simple para optimizar memoria
-    // El multi-start paralelo consume ~3x más memoria por crear 3 pools simultáneos
     SolucionArray * solucion = bfd_to_array(instancia);
     local_search_deterministic(solucion);
     return solucion;
