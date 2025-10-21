@@ -2073,3 +2073,67 @@ void solver_adaptativo(Instancia * instancia){
     }
 }
 
+SolucionArray * solver_adaptativo_array(Instancia * instancia){
+    const int UMBRAL_PARALELO = 400;
+
+    if(instancia->numero_items < UMBRAL_PARALELO){
+        SolucionArray * solucion = bfd_to_array(instancia);
+        local_search_deterministic(solucion);
+        return solucion;
+    } else {
+        const int NUM_VARIANTES = 7;
+        SolucionArray * soluciones[NUM_VARIANTES];
+        int bins_usados[NUM_VARIANTES];
+
+        for(int i = 0; i < NUM_VARIANTES; ++i){
+            soluciones[i] = NULL;
+            bins_usados[i] = instancia->numero_items + 1;
+        }
+
+        #pragma omp parallel num_threads(NUM_VARIANTES)
+        {
+            int thread_id = omp_get_thread_num();
+            MemoryPool * pool_local = crear_memory_pool(instancia->numero_items, instancia->numero_items);
+            SolucionArray * sol_local = NULL;
+
+            switch(thread_id){
+                case 0: sol_local = bin_packing_pooled(instancia, DESCENDENTE, BEST_FIT, pool_local); break;
+                case 1: sol_local = bin_packing_pooled(instancia, ASCENDENTE, BEST_FIT, pool_local); break;
+                case 2: sol_local = bin_packing_pooled(instancia, POR_RATIO, BEST_FIT, pool_local); break;
+                case 3: sol_local = bin_packing_pooled(instancia, ORIGINAL, BEST_FIT, pool_local); break;
+                case 4: sol_local = bin_packing_pooled(instancia, DESCENDENTE, FIRST_FIT, pool_local); break;
+                case 5: sol_local = bin_packing_pooled(instancia, ASCENDENTE, FIRST_FIT, pool_local); break;
+                case 6: sol_local = bin_packing_pooled(instancia, POR_RATIO, FIRST_FIT, pool_local); break;
+            }
+
+            if(sol_local != NULL){
+                local_search_deterministic(sol_local);
+                bins_usados[thread_id] = calcular_bins_usados(sol_local);
+                soluciones[thread_id] = sol_local;
+            }
+
+            liberar_memory_pool(pool_local);
+        }
+
+        int mejor_idx = 0;
+        int mejor_bins = bins_usados[0];
+
+        for(int i = 1; i < NUM_VARIANTES; ++i){
+            if(bins_usados[i] < mejor_bins){
+                mejor_bins = bins_usados[i];
+                mejor_idx = i;
+            }
+        }
+
+        local_search_deterministic(soluciones[mejor_idx]);
+
+        for(int i = 0; i < NUM_VARIANTES; ++i){
+            if(i != mejor_idx && soluciones[i] != NULL){
+                liberar_solucion_array(soluciones[i]);
+            }
+        }
+
+        return soluciones[mejor_idx];
+    }
+}
+

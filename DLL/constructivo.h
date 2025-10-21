@@ -117,6 +117,7 @@ void multi_start_parallel_optimizado_final(Instancia * instancia);
 
 //Solver adaptativo
 void solver_adaptativo(Instancia * instancia);
+SolucionArray * solver_adaptativo_array(Instancia * instancia);
 
 #endif
 
