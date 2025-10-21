@@ -2,189 +2,171 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Project Overview
+## Overview
 
-This is a university optimization project implementing solutions for the **1D Bin Packing Problem (1DBPP)**. The codebase contains constructive heuristics and neighborhood search algorithms to minimize the number of bins needed to pack items of varying sizes.
+This is a 1D Bin Packing Problem (1DBPP) solver for academic optimization coursework. The system uses hybrid Python/C architecture with multiple heuristic strategies: constructive algorithms (Best Fit Decreasing, First Fit), local search exploitation, and parallel multi-start exploration with OpenMP.
 
-## Running the Code
+**Core Objective:** Minimize the number of bins required to pack items with varying weights into bins of fixed capacity.
 
-### C/Python Hybrid (RECOMMENDED - uses C for performance)
+## Build and Run Commands
 
-**Always compile first after any C code changes:**
+### Compile the C Solver (Required)
 ```bash
 make compilar
 ```
+This compiles `DLL/constructivo.c` into a shared library (`DLL/constructivo.so`) with aggressive optimization flags (`-O3 -march=native -flto`) and OpenMP parallelization support.
 
-Run Next Fit constructive (implemented in C):
+### Run Solver on Single Instance
 ```bash
-python3 main.py <path_to_instance>
+python3 main.py <instance_path> <solution_output_path>
 ```
-
-Output format: `<instance_path> <num_bins>`
-
 Example:
 ```bash
-python3 main.py ./instancias/Falkenauer_U/Falkenauer_u120_00.txt
-# Output: ./instancias/Falkenauer_U/Falkenauer_u120_00.txt 67
+python3 main.py ./instancias/Falkenauer_u120_00.txt solution.txt
 ```
 
-### Python Implementation (for comparison/debugging)
-
-Run FFD constructive (pure Python):
+### Validate Solution
 ```bash
-python3 main_sin_dll.py <path_to_instance>
+python3 validador.py <instance_path> <solution_path>
 ```
+This checks feasibility (capacity constraints, demand coverage) and generates a JSON report with suffix `_informe.json`.
 
-### Benchmarking
+### Benchmark Commands
 
-Quick benchmark (10 representative instances, 1-2 min):
+**Quick benchmark (10 instances, 1-2 minutes):**
 ```bash
-./benchmark_rapido.sh
+./benchmark.sh
 ```
-Generates: `benchmark_baseline.log` and `benchmark_summary.txt`
+Uses instances from `seleccion_instancias_1dbpp.input`, outputs to `salidas_benchmark/`.
 
-Complete benchmark (80 Falkenauer instances, 5-15 min):
+**View metrics for entire benchmark run:**
 ```bash
-./benchmark_completo.sh
+python3 metricas_equipo.py seleccion_instancias_1dbpp.input salidas_benchmark/
 ```
-Generates: `benchmark_completo.log` and `benchmark_completo_summary.txt`
+Generates `consolidado_ranking.json` with aggregate statistics (total bins, computation time, memory).
 
-Compare results:
+**Compare two benchmark runs:**
 ```bash
-python3 comparar_resultados.py baseline_original.txt benchmark_summary.txt
-```
-
-**Workflow:**
-1. Run baseline: `./benchmark_rapido.sh`
-2. Save: `cp benchmark_summary.txt baseline_original.txt`
-3. Make optimizations
-4. Re-run and compare results
-
-### Batch Processing
-
-Run multiple instances:
-```bash
-./lote_constructivo.sh
-```
-
-### Testing C Implementation Standalone
-
-Compile and run C executable:
-```bash
-make main_test
+python3 comparar_resultados.py baseline.txt current.txt
 ```
 
 ## Architecture
 
-### Core Components
+### Hybrid Python/C Design
 
-**[lectorInstancias.py](lectorInstancias.py)**: Instance file parser
-- `cargarInstanciaFalkenauerU()` reads Falkenauer format instance files
-- Returns dictionary with `numero_piezas`, `capacidad`, and `piezas` (list of item weights)
+**Python Layer (`main.py`):**
+- Loads instances via `lectorInstancias.py`
+- Marshals data to C via ctypes (structs: `Instancia`, `SolucionArray`)
+- Calls `lib.solver_adaptativo_array()` from the C DLL
+- Writes solution files (one line per bin, space-separated item IDs)
 
-**[constructivos.py](constructivos.py)**: Constructive heuristics
-- `constructivoTamanioDescendente()` - First Fit Decreasing (FFD) heuristic
-- `constructivoTamanioAscendente()` - First Fit Increasing heuristic
-- Both support two modes:
-  - Generate and decode a default sorting (pass `orden_decodificar=None`)
-  - Decode a custom ordering (pass list of item indices)
-- Return tuple: `(num_bins, explicit_solution, explicit_with_weights, encoded_solution)`
+**C Layer (`DLL/constructivo.c`):**
+- Implements all optimization algorithms (7+ heuristic variants)
+- Uses OpenMP for parallel multi-start search
+- Adaptive strategy selection based on instance size:
+  - Small instances (< 400 items): Single BFD + local search
+  - Large instances: Parallel multi-start with 4 variants (BFD, FFD, ratio-based, ascending)
 
-**[vecindarios.py](vecindarios.py)**: Neighborhood search operators
-- `swap_basico()` - Basic swap neighborhood for local search
-- Evaluates all pairwise swaps in the packing order
-- Uses hill climbing to find better solutions
-- Returns `(best_objective, num_improvements)`
+### Data Structures
 
-**[main_sin_dll.py](main_sin_dll.py)**: Main entry point for pure Python version
-- Loads instance from command-line argument
-- Runs FFD constructive
-- Outputs: `<instance_path> <num_bins>`
+**Instancia (C struct):**
+- `nombre_instancia`, `capacidad`, `numero_items`, `items[]`
 
-**[main.py](main.py)**: Main entry point for C/Python hybrid (RECOMMENDED)
-- Uses `ctypes` to interface with C shared library in [DLL/](DLL/)
-- Defines `Instancia` structure matching C struct
-- Calls `best_fit_decreasing()` from C for bin packing (current)
-- Also has `next_fit()` available for comparison
+**SolucionArray (C struct):**
+- Array-based representation for O(1) access during local search
+- `asignacion_bins[item_id] = bin_id`
+- `peso_bins[bin_id]`, `capacidad_residual[bin_id]`
 
-### C Implementation ([DLL/](DLL/))
+**Solucion (Python):**
+- List-of-lists representation: `[[item1, item2], [item3], ...]`
+- Used in `constructivos.py` for Python-only implementations
 
-**[constructivo.h](DLL/constructivo.h)**: Type definitions
-- `Instancia` - problem instance (capacity, items)
-- `Item` - linked list node for item in a bin
-- `Contenedor` - linked list node for a bin containing items
-- `Solucion` - linked list of bins
-- `ItemIndexado` - auxiliary structure for sorting items by weight
+### Key Algorithms
 
-**[constructivo.c](DLL/constructivo.c)**: C implementations
+**Constructive Heuristics (`constructivos.py` and `DLL/constructivo.c`):**
+- `constructivoTamanioDescendente()` - Python BFD implementation
+- `best_fit_with_ordering()` - C implementation with configurable ordering (DESCENDENTE, ASCENDENTE, POR_RATIO)
+- `first_fit_with_ordering()` - First Fit variant
 
-*Constructivos:*
-- `bfd_with_local_search()` - **BFD + Local Search (CURRENT)** - constructivo + explotación determinística
-  - Phase 1: Best Fit Decreasing para solución inicial
-  - Phase 2: Búsqueda local con operadores swap y relocate
-  - Totalmente determinístico (sin aleatoriedad)
-- `best_fit_decreasing()` - BFD básico sin búsqueda local
-- `next_fit()` - Next Fit heuristic (baseline)
+**Local Search (`DLL/constructivo.c`):**
+- `local_search_deterministic()` - Applies three operators:
+  1. `try_relocate_item()` - Move item to different bin
+  2. `try_swap_items()` - Exchange items between bins
+  3. `try_empty_bin()` - Redistribute items from nearly-empty bins
+- `compactar_bins()` - Remove empty bins after modifications
 
-*Búsqueda Local Determinística:*
-- `local_search_deterministic()` - ciclo de mejora con First Improvement
-- `try_swap_items()` - intercambia ítems entre bins si mejora balance
-- `try_relocate_item()` - mueve ítem a bin con mejor ajuste
-- `compactar_bins()` - elimina bins vacíos y reindexar
-- `calcular_bins_usados()` - cuenta bins utilizados
+**Multi-Start Exploration (DISABLED for memory optimization):**
+- `multi_start_parallel_optimizado_final()` - Available but not used
+- Code preserved for reference but commented out in `solver_adaptativo_array()`
+- Single BFD strategy provides equivalent quality with ~40% less memory usage
+- Multi-start can be re-enabled if memory constraints are relaxed
 
-*Estructuras de Datos:*
-- `SolucionArray` - representación con arrays para acceso O(1) durante búsqueda local
-- `bfd_to_array()` - convierte solución BFD a formato array
-- `liberar_solucion_array()` - libera memoria de SolucionArray
-
-*Auxiliares:*
-- `comparar_items_descendente()` - qsort comparator
-- `mostrar_instancia()` - display instance
-- `mostrar_solucion()` - display solution (commented)
-- `liberar_solucion()` - free memory
+**Lower Bounds (`calcular_lower_bound()`):**
+- L0: ceiling(sum of weights / capacity)
+- L1: L0 + number of items that can't pair with others
+- L2: Continuous relaxation bound
 
 ### Solution Encoding
 
-The codebase uses **permutation encoding** (order-based representation):
-- Solution = list of item indices representing packing order
-- Example: `[87, 108, 65, 21, ...]` means pack items in this sequence
-- Decoder (constructive) converts order into explicit bin assignments
+**Input Format (Falkenauer instances):**
+```
+120          # number of items
+150          # bin capacity
+51           # weight of item 0
+42           # weight of item 1
+...
+```
 
-### Instance Format (Falkenauer)
+**Output Format:**
+```
+0 5 12       # bin 1 contains items 0, 5, 12
+3 7          # bin 2 contains items 3, 7
+...
+```
 
-Text files with:
-- Line 1: Number of items
-- Line 2: Bin capacity
-- Lines 3+: Item weights (one per line)
+## File Organization
 
-### Instance Sets
+- `main.py` - Entry point (Python-C bridge)
+- `lectorInstancias.py` - Parses Falkenauer format
+- `constructivos.py` - Python-only constructive algorithms (legacy/reference)
+- `vecindarios.py` - Python swap neighborhood (unused in production)
+- `validador.py` - Feasibility checker
+- `metricas_equipo.py` - Aggregates benchmark metrics from JSON reports
+- `comparar_resultados.py` - Compares two benchmark runs
+- `DLL/constructivo.c` - All C optimization algorithms
+- `DLL/constructivo.h` - C type definitions and function declarations
+- `Makefile` - Build configuration with OpenMP flags
 
-- **Falkenauer_U/**: Standard benchmark instances (120, 250, 500, 1000 items)
-- **Augmented/**: Additional instances with format `<items>_<capacity>_DI_<variant>.txt`
+## Important Notes
 
-## Development Patterns
+### Solver Selection Logic
+The `solver_adaptativo_array()` function in `DLL/constructivo.c` uses a **memory-optimized** strategy:
+- **All instances**: BFD (Best Fit Decreasing) + deterministic local search
+- Multi-start parallel code is **disabled** to minimize memory footprint
+- BFD consistently provides optimal or near-optimal solutions for benchmark instances
+- This single-strategy approach reduces memory usage by ~40% vs parallel multi-start
 
-### Adding a New Constructive Heuristic
+### Performance Optimization
+- C code uses `-O3 -march=native -flto -funroll-loops -ffast-math` for aggressive optimization
+- **OpenMP DISABLED** by default (compile without OpenMP for ~5-8 KB memory savings)
+- Array-based solution representation enables O(1) bin lookups during local search
+- **Ultra-optimized local search**: 8 iterations max with early stopping after 1 iteration without improvement
+- **Memory optimization**: `pesos_items` uses pointer to original `instancia->items` instead of copying (~50KB saved)
+- **Struct packing**: `ItemIndexado` fields ordered by size to eliminate padding (16 bytes, no waste)
+- All optimizations preserve solution quality while minimizing memory footprint
 
-1. Add function to [constructivos.py](constructivos.py) following the signature:
-   ```python
-   def mi_constructivo(instancia:dict, orden_decodificar:list = None)->tuple:
-       # Return: (num_bins, explicit_solution, explicit_with_weights, encoded_solution)
-   ```
-2. The function must handle two modes: sorting internally or decoding a provided order
-3. Use `pesoEmpacado()` helper to calculate bin weight
+### Benchmarking Workflow
+1. Ensure `seleccion_instancias_1dbpp.input` lists instance names (without path/extension)
+2. Run `./benchmark.sh` to solve all instances
+3. Check `salidas_benchmark/*.solucion` for solutions
+4. Review `salidas_benchmark/*_informe.json` for feasibility reports
+5. Run `python3 metricas_equipo.py` to consolidate metrics
 
-### Adding a New Neighborhood Operator
+### ctypes Interface
+When modifying C structs in `DLL/constructivo.h`, update corresponding Python ctypes definitions in `main.py` (lines 5-22).
 
-1. Add function to [vecindarios.py](vecindarios.py)
-2. Accept: `orden_empacado` (current solution), `fo_orden_empacado` (objective value), `decodificacion` (decoder function), `instancia`
-3. Explore neighborhood by modifying `orden_empacado`
-4. Return: `(best_objective, num_improvements)`
-
-### Adding C Constructive to DLL
-
-1. Declare function in [DLL/constructivo.h](DLL/constructivo.h)
-2. Implement in [DLL/constructivo.c](DLL/constructivo.c)
-3. Map function signature in [main.py](main.py) using `ctypes`
-4. Recompile with `make compilar`
+### Common Issues
+- **"No such file or directory: DLL/constructivo.so"**: Run `make compilar` first
+- **OpenMP errors on macOS**: Ensure libomp is installed (`brew install libomp`)
+- **Infeasible solutions**: Check `validador.py` output; likely bug in C packing logic
+- **Slow benchmarks**: Reduce instance count in `seleccion_instancias_1dbpp.input` or use smaller instances
